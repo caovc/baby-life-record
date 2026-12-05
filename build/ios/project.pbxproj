@@ -8,7 +8,7 @@
 /* Begin PBXBuildFile section */
 		C0DEBEEF0000000000000001 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000002 /* main.m */; };
 		C0DEBEEF00000000000000A1 /* safe_area_edge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF00000000000000A2 /* safe_area_edge.m */; };
-		C0DEBEEF00000000000000B1 /* baby_smart_bridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF00000000000000B2 /* baby_smart_bridge.m */; };
+		C0DEBEEF00000000000000B1 /* baby_smart_bridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF00000000000000B2 /* baby_smart_bridge.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		C0DEBEEF00000000000000F8 /* Speech.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000108 /* Speech.framework */; };
 		C0DEBEEF00000000000000F9 /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000109 /* Vision.framework */; };
 		C0DEBEEF00000000000000FA /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF000000000000010A /* AVFoundation.framework */; };

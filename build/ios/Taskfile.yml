@@ -105,6 +105,16 @@ tasks:
         fi
         SAFE_M=build/ios/safe_area_edge.m
         SMART_M=build/ios/baby_smart_bridge.m
+        SMART_O="{{.BIN_DIR}}/baby_smart_bridge.o"
+        # baby_smart_bridge.m uses weak properties / __weak, which clang cannot
+        # synthesize under default MRC. Compile that file alone with ARC; leave
+        # main.m and safe_area_edge.m on clang's default (MRC).
+        xcrun -sdk {{.IOS_SDK}} clang \
+          -c -fobjc-arc \
+          -target {{.IOS_TARGET}} \
+          -isysroot {{.SDK_PATH}} \
+          -o "$SMART_O" \
+          "$SMART_M"
         xcrun -sdk {{.IOS_SDK}} clang \
           -target {{.IOS_TARGET}} \
           -isysroot {{.SDK_PATH}} \
@@ -116,7 +126,7 @@ tasks:
           -framework CoreLocation -framework CoreMotion -framework SystemConfiguration \
           -lresolv \
           -o "{{.BIN_DIR}}/{{.APP_NAME | lower}}" \
-          "$MAIN_M" "$SAFE_M" "$SMART_M" -Wl,-force_load,"{{.BIN_DIR}}/{{.APP_NAME}}.a"
+          "$MAIN_M" "$SAFE_M" "$SMART_O" -Wl,-force_load,"{{.BIN_DIR}}/{{.APP_NAME}}.a"
 
   create:app:bundle:
     summary: Creates an iOS `.app` bundle
