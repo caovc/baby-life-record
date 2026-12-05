@@ -60,9 +60,10 @@ export function pairKey(a: string, b: string) {
 }
 
 /**
- * Suspected duplicates: same baby + type + content within windowMin.
- * Grouped by (babyId, type, contentKey) then sorted by time so only nearby
- * pairs are compared — O(n log n) instead of O(n²).
+ * Suspected duplicates: same baby, type, content, and calendar day, within windowMin.
+ * A matching note on another day is not a duplicate. Grouped by
+ * (babyId, type, contentKey) then sorted by time so only nearby pairs are
+ * compared — O(n log n) instead of O(n²).
  */
 export function findSuspectedDuplicates(records: RecordItem[], ignores: string[], windowMin = 5) {
   const alive = records.filter(r => !r.deleted)
@@ -85,6 +86,7 @@ export function findSuspectedDuplicates(records: RecordItem[], ignores: string[]
         const a = g[i], b = g[j]
         const ta = parseTime(a), tb = parseTime(b)
         if (tb - ta > win) break
+        if (!a.date || a.date !== b.date) continue
         if (a.type === 'sleep' && a.action === 'end' && b.action === 'end') {
           const fa = new Date(`${a.date}T${(a.from || '00:00').slice(0, 5)}:00`).getTime()
           const fb = new Date(`${b.date}T${(b.from || '00:00').slice(0, 5)}:00`).getTime()
@@ -98,4 +100,23 @@ export function findSuspectedDuplicates(records: RecordItem[], ignores: string[]
     }
   }
   return out
+}
+
+/** One row per calendar day that a suspected pair touches. Newest day first. */
+export function summarizeDupDates(
+  pairs: { a: string; b: string }[],
+  dateOf: (id: string) => string | undefined,
+): { date: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const p of pairs) {
+    const dates = new Set<string>()
+    const da = dateOf(p.a)
+    const db = dateOf(p.b)
+    if (da) dates.add(da)
+    if (db) dates.add(db)
+    for (const d of dates) counts.set(d, (counts.get(d) || 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
+    .map(([date, count]) => ({ date, count }))
 }

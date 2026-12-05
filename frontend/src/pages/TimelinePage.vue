@@ -3,7 +3,8 @@ import { computed, nextTick, ref, watch, onMounted } from 'vue'
 import { CalendarOutlined, LeftOutlined, RightOutlined } from '@antdv-next/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import {
-  state, recsOf, openEdit, EDITABLE, suspectedPairs, suspectedDupIdSet, mergeDuplicatePair, ignoreDuplicatePair,
+  state, recsOf, openEdit, EDITABLE, suspectedPairs, suspectedDupIdSet,
+  mergeDuplicatePair, ignoreDuplicatePair,
   babyBirth,
 } from '../lib/store'
 import { dateLabel, dayOffsetFromToday, offStr, todayStr } from '../lib/utils'
@@ -76,7 +77,12 @@ watch(() => list.value.length, () => nextTick(syncItemHeight))
 
 const pairs = computed(() => suspectedPairs())
 const pairSet = computed(() => suspectedDupIdSet())
-watch(() => pairs.value.length, () => { nextTick(measureList) })
+const dayPairCount = computed(() => {
+  const day = dayStr.value
+  const dateOf = new Map(state.records.filter(r => !r.deleted).map(r => [r.id, r.date]))
+  return pairs.value.filter(p => dateOf.get(p.a) === day).length
+})
+watch(dayPairCount, () => { nextTick(measureList) })
 const handling = ref<{ a: string; b: string } | null>(null)
 
 function prev() { state.tlDay -= 1 }
@@ -135,8 +141,9 @@ function doIgnore() {
 
     <am-selector v-model:value="filterValue" :options="filters" :show-check-mark="false" />
 
-    <am-notice-bar v-if="pairs.length" color="warning" wrap :closeable="false">
-      本日相关有疑似重复，点带「疑似重复」标签的记录可处理（共 {{ pairs.length }} 组）
+    <am-notice-bar v-if="dayPairCount" color="warning" wrap :closeable="false">
+      <strong>{{ dateLabel(dayStr) }}</strong>
+      有 {{ dayPairCount }} 组疑似重复，点带「疑似重复」标签的记录可处理
     </am-notice-bar>
 
     <div ref="listWrap" class="timeline-virt">

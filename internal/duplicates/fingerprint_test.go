@@ -55,6 +55,16 @@ func TestSuspectedDuplicatesBoundary(t *testing.T) {
 	}
 }
 
+func TestDifferentDayIsNotSuspected(t *testing.T) {
+	recs := []map[string]any{
+		{"id": "a", "babyId": "b1", "type": "feed", "mode": "亲喂", "minutes": 10.0, "date": "2026-09-01", "time": "23:58"},
+		{"id": "b", "babyId": "b1", "type": "feed", "mode": "亲喂", "minutes": 10.0, "date": "2026-09-02", "time": "00:02"},
+	}
+	if len(FindSuspectedDuplicates(recs, 5, nil)) != 0 {
+		t.Fatal("records on different days are not suspected duplicates")
+	}
+}
+
 func TestIgnoreKey(t *testing.T) {
 	recs := []map[string]any{
 		{"id": "a", "babyId": "b1", "type": "diary", "text": "hello", "date": "2026-12-05", "time": "10:00"},
