@@ -25,11 +25,19 @@ android {
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
     def hasKeystore = keystoreFile != null && !keystoreFile.trim().isEmpty()
+    // Checked in so GitHub-hosted runners do not mint a new debug key each job.
+    // Password and alias are the public Android debug pair. Not a Play upload key.
+    def devKeystore = file("${rootDir}/dev.keystore")
 
     signingConfigs {
-        // A real keystore can be provided via environment variables; without
-        // one, release builds are signed with the debug keystore so they can
-        // be installed for testing (not suitable for Play Store uploads).
+        debug {
+            storeFile devKeystore
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+        // A Play upload keystore can be provided via environment variables.
+        // Without one, release builds use the fixed development keystore above.
         release {
             if (hasKeystore) {
                 storeFile = file(keystoreFile)

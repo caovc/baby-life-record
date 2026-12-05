@@ -75,6 +75,8 @@ jobs:
         env:
           TASK_FORCE_YES: "true"
           PRODUCTION: "true"
+          # No ANDROID_KEYSTORE_FILE: Gradle signs with build/android/dev.keystore.
+          # That file is in git, so every runner produces the same development certificate.
 
       - name: Locate APK
         id: apk
