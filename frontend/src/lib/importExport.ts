@@ -312,6 +312,8 @@ export async function parseImportFile(file: File | { name: string; data: Uint8Ar
     rows = readXlsxRows(new Uint8Array(await file.arrayBuffer()))
   }
   const hint = name.endsWith('.csv') ? 'csv' : 'xlsx'
+  // Yield so the busy spinner can paint before a large sync parse.
+  await new Promise<void>(r => setTimeout(r, 0))
   const parsed = parseRows(rows)
   parsed.format = `${parsed.format}-${hint}`
   return parsed

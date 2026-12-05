@@ -22,6 +22,7 @@ const hasToday = computed(() => recsOf(todayStr()).length > 0)
 const sleeping = computed(() => currentSleeping())
 const due = computed(() => dueVaccine.value)
 const dupCount = computed(() => suspectedPairs().length)
+const sinceText = computed(() => homeSinceText())
 const babies = computed(() => activeBabies())
 
 const moreOpen = ref(false)
@@ -90,7 +91,7 @@ watch(babies, (list) => { for (const b of list) void ensureAvatarURL(b.avatarHas
       疫苗提醒：{{ due.n }} 建议在 {{ due.d }} 接种
     </am-notice-bar>
 
-    <div class="muted">{{ homeSinceText() }}</div>
+    <div class="muted">{{ sinceText }}</div>
 
     <ActionGrid :items="actions" @pick="onAction" />
 

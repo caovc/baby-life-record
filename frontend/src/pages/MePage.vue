@@ -6,7 +6,8 @@ import {
   state, toast, save, applyCloudState, clearAll, saveBaby, deleteBaby, switchBaby,
   babyName, babyAge, babyInitial, babyBirth, babyGender, babyFormalName, babyNickname,
   babyColor, babyAvatarSrc, ensureAvatarURL, currentBaby, activeBabies, syncNow, syncBusy,
-  persistNotificationPrefs, avatarURLs, applyImportedRecords, shareExportedFile, aliveRecords,
+  persistNotificationPrefs, avatarURLs, applyImportedRecordsAsync, shareExportedFile, aliveRecords,
+  type ImportProgress,
 } from '../lib/store'
 import { parseImportFile, buildPreview, buildNativeXlsx, buildNativeCsv, TYPE_LABEL, type ImportPreview } from '../lib/importExport'
 import { openSmartRecord } from '../lib/smart'
@@ -33,6 +34,7 @@ const importOpen = ref(false)
 const importBusy = ref(false)
 const importPreview = ref<ImportPreview | null>(null)
 const importFileName = ref('')
+const importProgress = ref('')
 const exportScope = ref<'current' | 'all'>('current')
 const exportFmt = ref<'xlsx' | 'csv'>('xlsx')
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -263,6 +265,13 @@ async function copyInvite() {
   }
 }
 
+function formatImportProgress(p: ImportProgress) {
+  if (p.phase === 'dedupe') return `正在核对重复 ${p.done}/${p.total}…`
+  if (p.phase === 'write') return `正在写入 ${p.done}/${p.total}…`
+  if (p.phase === 'save') return '正在保存…'
+  return ''
+}
+
 async function onPickImport(ev: Event) {
   const input = ev.target as HTMLInputElement
   const file = input.files && input.files[0]
@@ -270,13 +279,19 @@ async function onPickImport(ev: Event) {
   if (!file) return
   if (!currentBaby()) { toast('请先创建宝宝档案，再导入记录'); return }
   importBusy.value = true
+  importProgress.value = '正在读取文件…'
   importFileName.value = file.name
   try {
+    await new Promise<void>(r => setTimeout(r, 0))
     const parsed = await parseImportFile(file)
+    importProgress.value = `正在生成预览（${parsed.records.length} 条）…`
+    await new Promise<void>(r => setTimeout(r, 0))
     importPreview.value = buildPreview(parsed, currentBaby()!.id, aliveRecords())
     importOpen.value = true
+    importProgress.value = ''
   } catch (e: any) {
     toast('无法读取文件：' + (e?.message || e))
+    importProgress.value = ''
   } finally { importBusy.value = false }
 }
 
@@ -284,12 +299,19 @@ async function confirmImport() {
   const pv = importPreview.value
   if (!pv) return
   importBusy.value = true
+  importProgress.value = `准备导入 ${pv.importable} 条…`
   try {
-    const { imported, skipped } = applyImportedRecords(pv.records)
+    const { imported, skipped } = await applyImportedRecordsAsync(pv.records, (p) => {
+      importProgress.value = formatImportProgress(p)
+    })
     importOpen.value = false
     importPreview.value = null
+    importProgress.value = ''
     toast(imported ? (`已导入 ${imported} 条` + (skipped ? `，跳过 ${skipped} 条重复` : '')) : (skipped ? '这些记录已经存在，没有重复写入' : '没有可导入的记录'))
-  } finally { importBusy.value = false }
+  } finally {
+    importBusy.value = false
+    importProgress.value = ''
+  }
 }
 
 function recordsForExport() {
@@ -412,7 +434,7 @@ function typeCountText(counts: Record<string, number>) {
 
     <am-list header="记录导入与导出">
       <am-list-item :prefix="iconNode(UiIcons.smart, 18)" title="智能记录" description="语音、截图或粘贴后预览再保存" clickable @click="openSmartRecord()" />
-      <am-list-item :prefix="iconNode(UiIcons.exportCsv, 18)" title="导入记录" description="支持旧版导出表和本应用的 xlsx、csv" clickable :disabled="importBusy" @click="fileInput?.click()" />
+      <am-list-item :prefix="iconNode(UiIcons.exportCsv, 18)" title="导入记录" :description="importBusy && importProgress ? importProgress : '支持旧版导出表和本应用的 xlsx、csv'" clickable :disabled="importBusy" @click="fileInput?.click()" />
       <am-list-item :prefix="iconNode(UiIcons.exportCsv, 18)" title="导出并分享" description="Excel 或 CSV，保存到下载后再分享" clickable @click="exportOpen = true" />
     </am-list>
     <input ref="fileInput" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" style="display:none" @change="onPickImport">
@@ -452,7 +474,7 @@ function typeCountText(counts: Record<string, number>) {
       <am-list-item title="清空全部数据" description="删除本机记录并重新建档" clickable @click="onClear" />
     </am-list>
 
-    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.9 SQLite + 坚果云合并同步</div>
+    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.10 SQLite + 坚果云合并同步</div>
 
     <am-popup :open="editOpen" placement="bottom" round closable :destroy-on-hidden="true" @update:open="v => editOpen = v">
       <div style="padding:16px 16px 24px; max-height:85vh; overflow:auto">
@@ -530,6 +552,7 @@ function typeCountText(counts: Record<string, number>) {
     <am-popup :open="importOpen" placement="bottom" round closable @update:open="v => importOpen = v">
       <div class="sheet-body">
         <div class="sheet-title">导入预览</div>
+        <am-notice-bar v-if="importBusy && importProgress" color="info" wrap :closeable="false">{{ importProgress }}</am-notice-bar>
         <div v-if="importPreview" class="muted">
           <div>文件 {{ importFileName }}（{{ importPreview.format }}）</div>
           <div>日期 {{ importPreview.dateFrom || '—' }} 至 {{ importPreview.dateTo || '—' }}</div>

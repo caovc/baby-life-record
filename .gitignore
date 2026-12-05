@@ -27,3 +27,4 @@ build/android/local.properties
 *.db-shm
 webdav-settings.json
 _review/
+_bench/

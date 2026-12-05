@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { KeepAlive, computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { Modal } from '@antdv-next/mobile'
 import { TabIcons, iconNode } from './lib/icons'
 import HomePage from './pages/HomePage.vue'
@@ -32,6 +32,14 @@ const tabItems = computed(() => [
 function onGoto(page: string) {
   tab.value = page
 }
+
+watch(tab, () => {
+  // KeepAlive keeps pages; reset the shared .app-main scroller per tab.
+  requestAnimationFrame(() => {
+    const el = document.querySelector('.app-main') as HTMLElement | null
+    if (el) el.scrollTop = 0
+  })
+})
 
 async function onClearCorrupt() {
   const ok = await Modal.confirmAsync({
@@ -91,11 +99,14 @@ const themeConfig = {
 
       <template v-else>
         <main class="app-main" :class="{ 'app-main-fab': tab === 'home' || tab === 'timeline' }">
-          <HomePage v-if="tab === 'home'" @goto="onGoto" />
-          <TimelinePage v-else-if="tab === 'timeline'" />
-          <StatsPage v-else-if="tab === 'stats'" />
-          <GrowthPage v-else-if="tab === 'growth'" />
-          <MePage v-else />
+          <!-- KeepAlive: avoid destroy/rebuild (and ECharts re-init) on every tab switch after large imports -->
+          <KeepAlive :max="5">
+            <HomePage v-if="tab === 'home'" key="home" @goto="onGoto" />
+            <TimelinePage v-else-if="tab === 'timeline'" key="timeline" />
+            <StatsPage v-else-if="tab === 'stats'" key="stats" />
+            <GrowthPage v-else-if="tab === 'growth'" key="growth" />
+            <MePage v-else key="me" />
+          </KeepAlive>
         </main>
 
         <div v-show="!catchupOpen && !smartOpen" class="tabbar-wrap">

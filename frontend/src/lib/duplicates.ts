@@ -59,30 +59,42 @@ export function pairKey(a: string, b: string) {
   return a < b ? `${a}|${b}` : `${b}|${a}`
 }
 
+/**
+ * Suspected duplicates: same baby + type + content within windowMin.
+ * Grouped by (babyId, type, contentKey) then sorted by time so only nearby
+ * pairs are compared — O(n log n) instead of O(n²).
+ */
 export function findSuspectedDuplicates(records: RecordItem[], ignores: string[], windowMin = 5) {
   const alive = records.filter(r => !r.deleted)
   const ignore = new Set(ignores)
   const out: { a: string; b: string }[] = []
   const seen = new Set<string>()
-  for (let i = 0; i < alive.length; i++) {
-    for (let j = i + 1; j < alive.length; j++) {
-      const a = alive[i], b = alive[j]
-      if (a.id === b.id || a.babyId !== b.babyId || a.type !== b.type) continue
-      if (contentKey(a) !== contentKey(b)) continue
-      let near = false
-      if (a.type === 'sleep' && a.action === 'end' && b.action === 'end') {
+  const groups = new Map<string, RecordItem[]>()
+  for (const r of alive) {
+    const key = `${r.babyId}|${r.type}|${contentKey(r)}`
+    let g = groups.get(key)
+    if (!g) { g = []; groups.set(key, g) }
+    g.push(r)
+  }
+  const win = windowMin * 60_000
+  for (const g of groups.values()) {
+    if (g.length < 2) continue
+    g.sort((a, b) => parseTime(a) - parseTime(b))
+    for (let i = 0; i < g.length; i++) {
+      for (let j = i + 1; j < g.length; j++) {
+        const a = g[i], b = g[j]
         const ta = parseTime(a), tb = parseTime(b)
-        const fa = new Date(`${a.date}T${(a.from || '00:00').slice(0, 5)}:00`).getTime()
-        const fb = new Date(`${b.date}T${(b.from || '00:00').slice(0, 5)}:00`).getTime()
-        near = Math.abs(ta - tb) <= windowMin * 60_000 && Math.abs(fa - fb) <= windowMin * 60_000
-      } else {
-        near = Math.abs(parseTime(a) - parseTime(b)) <= windowMin * 60_000
+        if (tb - ta > win) break
+        if (a.type === 'sleep' && a.action === 'end' && b.action === 'end') {
+          const fa = new Date(`${a.date}T${(a.from || '00:00').slice(0, 5)}:00`).getTime()
+          const fb = new Date(`${b.date}T${(b.from || '00:00').slice(0, 5)}:00`).getTime()
+          if (Math.abs(fa - fb) > win) continue
+        }
+        const k = pairKey(a.id, b.id)
+        if (ignore.has(k) || seen.has(k)) continue
+        seen.add(k)
+        out.push({ a: a.id, b: b.id })
       }
-      if (!near) continue
-      const k = pairKey(a.id, b.id)
-      if (ignore.has(k) || seen.has(k)) continue
-      seen.add(k)
-      out.push({ a: a.id, b: b.id })
     }
   }
   return out

@@ -3,7 +3,7 @@ import { computed, ref, onMounted } from 'vue'
 import { CalendarOutlined, LeftOutlined, RightOutlined } from '@antdv-next/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import {
-  state, recsOf, recTitle, openEdit, EDITABLE, suspectedPairs, mergeDuplicatePair, ignoreDuplicatePair,
+  state, recsOf, openEdit, EDITABLE, suspectedPairs, suspectedDupIdSet, mergeDuplicatePair, ignoreDuplicatePair,
   babyBirth,
 } from '../lib/store'
 import { dateLabel, dayOffsetFromToday, offStr, todayStr } from '../lib/utils'
@@ -60,11 +60,7 @@ const { height: listHeight, measure: measureList } = useRemainingHeight(listWrap
 onMounted(() => measureList())
 
 const pairs = computed(() => suspectedPairs())
-const pairSet = computed(() => {
-  const s = new Set<string>()
-  for (const p of pairs.value) { s.add(p.a); s.add(p.b) }
-  return s
-})
+const pairSet = computed(() => suspectedDupIdSet())
 const handling = ref<{ a: string; b: string } | null>(null)
 
 function prev() { state.tlDay -= 1 }
@@ -134,6 +130,7 @@ function doIgnore() {
         :item-height="72"
         show-caregiver
         show-dup
+        :dup-ids="pairSet"
         empty-text="这一天还没有记录"
         @item-click="pairSet.has($event.id) ? openDup(pairs.find(p => p.a===$event.id || p.b===$event.id)!) : onItem($event)"
       />

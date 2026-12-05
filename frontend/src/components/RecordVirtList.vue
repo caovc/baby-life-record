@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
   clickable?: boolean
   showCaregiver?: boolean
   showDup?: boolean
+  dupIds?: Set<string>
   emptyText?: string
 }>(), {
   itemHeight: 72,
@@ -42,6 +43,7 @@ const listHeight = () =>
         :clickable="clickable"
         :show-caregiver="showCaregiver"
         :show-dup="showDup"
+        :dup-ids="dupIds"
         @item-click="emit('itemClick', $event)"
       />
     </template>

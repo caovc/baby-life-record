@@ -71,6 +71,57 @@ let syncTimer: number | undefined
 let storageApi: any = null
 let lastSubmit: { at: number; rec: RecordItem } | null = null
 
+/** Bumped on any records / ignore-list change so day index + dup cache rebuild. */
+let recordsEpoch = 0
+let indexEpoch = -1
+let dayIndex = new Map<string, RecordItem[]>()
+let aliveIndex = new Map<string | null, RecordItem[]>()
+let dupCache: { epoch: number; babyId: string; ignoresLen: number; ignoresKey: string; pairs: { a: string; b: string }[] } | null = null
+
+function yieldToMain(ms = 0): Promise<void> {
+  return new Promise(resolve => {
+    if (typeof requestIdleCallback === 'function' && ms === 0) {
+      requestIdleCallback(() => resolve(), { timeout: 32 })
+    } else {
+      setTimeout(resolve, ms)
+    }
+  })
+}
+
+export function noteRecordsChanged() {
+  recordsEpoch++
+  dupCache = null
+}
+
+function pushRecord(rec: RecordItem) {
+  pushRecord(rec)
+  noteRecordsChanged()
+}
+
+function ensureRecordIndex() {
+  if (indexEpoch === recordsEpoch) return
+  const byDay = new Map<string, RecordItem[]>()
+  const byBaby = new Map<string | null, RecordItem[]>()
+  const allAlive: RecordItem[] = []
+  for (const r of state.records || []) {
+    if (r.deleted) continue
+    allAlive.push(r)
+    const bid = r.babyId || ''
+    let ab = byBaby.get(bid)
+    if (!ab) { ab = []; byBaby.set(bid, ab) }
+    ab.push(r)
+    const dk = `${bid}|${r.date}`
+    let day = byDay.get(dk)
+    if (!day) { day = []; byDay.set(dk, day) }
+    day.push(r)
+  }
+  byBaby.set(null, allAlive)
+  dayIndex = byDay
+  aliveIndex = byBaby
+  indexEpoch = recordsEpoch
+}
+
+
 export function toast(msg: string) {
   Toast.show({ content: msg, position: 'bottom' })
 }
@@ -120,8 +171,10 @@ function touchMeta(obj: Record<string, any>) {
 }
 
 export function aliveRecords(babyId?: string | null) {
+  ensureRecordIndex()
   const id = babyId === undefined ? state.currentBabyId : babyId
-  return (state.records || []).filter(r => !r.deleted && (!id || r.babyId === id))
+  if (!id) return aliveIndex.get(null) || []
+  return aliveIndex.get(id) || []
 }
 
 function afterApply() {
@@ -190,6 +243,7 @@ function afterApply() {
     if (b.birth) rt.vaccines = buildVaccineSchedule(b.birth, rt.vaccines || [])
   }
   needsSetup.value = activeBabies().length === 0
+  noteRecordsChanged()
 }
 
 function applyStateJSON(raw: string) {
@@ -371,6 +425,7 @@ export async function deleteBaby(id: string) {
       touchMeta(r as any)
     }
   }
+  noteRecordsChanged()
   if (state.currentBabyId === id) {
     state.currentBabyId = activeBabies()[0]?.id || null
   }
@@ -467,15 +522,26 @@ export function recTitle(r: RecordItem) {
 }
 
 export function recsOf(d: string) {
-  return aliveRecords().filter(r => r.date === d)
+  ensureRecordIndex()
+  const id = state.currentBabyId || ''
+  return dayIndex.get(`${id}|${d}`) || []
 }
 
 export function allSorted() {
   return [...aliveRecords()].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
 }
 
+/** Latest alive record of type for current baby — single pass, no full sort. */
 export function lastOf(type: string) {
-  return allSorted().find(r => r.type === type)
+  const rs = aliveRecords()
+  let best: RecordItem | null = null
+  let bestKey = ''
+  for (const r of rs) {
+    if (r.type !== type) continue
+    const k = (r.date || '') + (r.time || '')
+    if (!best || k > bestKey) { best = r; bestKey = k }
+  }
+  return best || undefined
 }
 
 export function todayStats(day = todayStr()) {
@@ -582,7 +648,7 @@ export function quickRecordDefault(kind: string) {
     openSheet(kind)
     return
   }
-  state.records.push(rec)
+  pushRecord(rec)
   save()
   toastWithUndo('已记录，可撤销', () => { tombstoneRecord(rec!.id); toast('已撤销') })
 }
@@ -741,6 +807,7 @@ export function saveSheet() {
       }
       touchMeta(upd as any)
       state.records[i] = upd
+      noteRecordsChanged()
       save(); closeSheet()
       toast(dt !== todayStr() ? '已修改 同步到 ' + dateLabel(dt).split(' ')[0] : '已修改该条记录')
       return
@@ -810,7 +877,7 @@ export function saveSheet() {
       if (lastSubmit && isDoubleTap(lastSubmit.rec, rec, lastSubmit.at, Date.now())) {
         toast('刚刚已记录'); return
       }
-      state.records.push(rec)
+      pushRecord(rec)
       lastSubmit = { at: Date.now(), rec }
       save(); closeSheet()
       toast('成长档案已更新 体重约 P' + pctOf(st.w))
@@ -823,14 +890,14 @@ export function saveSheet() {
     if (lastSubmit && isDoubleTap(lastSubmit.rec, rec, lastSubmit.at, Date.now())) {
       toast('刚刚已记录'); return
     }
-    state.records.push(rec)
+    pushRecord(rec)
     lastSubmit = { at: Date.now(), rec }
     if (rec.type === 'poop' && rec.alsoDiaper) {
       const dip: RecordItem = stampNew({
         id: uuid(), babyId: baby.id, date: dt, type: 'diaper', time: t, kind: '便',
         texture: rec.texture, note: rec.note || '', cream: false,
       })
-      state.records.push(dip)
+      pushRecord(dip)
       msg += ' 已同时记尿布'
     }
     save(); closeSheet()
@@ -982,7 +1049,7 @@ export async function submitCatchupDrafts() {
         for (const rec of built.recs) {
           rec.id = uuid()
           stampNew(rec)
-          state.records.push(rec)
+          pushRecord(rec)
           savedIds.push(rec.id)
           if (rec.type === 'growth') applyGrowthOnSubmit(rec)
         }
@@ -1035,6 +1102,7 @@ export function tombstoneRecord(id: string) {
   r.deleted = true
   touchMeta(r as any)
   sleepStartClear(r)
+  noteRecordsChanged()
   save()
 }
 
@@ -1043,6 +1111,7 @@ export function restoreRecord(id: string) {
   if (!r || !r.deleted) return
   r.deleted = false
   touchMeta(r as any)
+  noteRecordsChanged()
   const baby = currentBaby()
   if (baby && r.type === 'sleep' && r.action === 'start' && r.date === todayStr()) {
     const laterEnd = state.records.some(x =>
@@ -1110,7 +1179,7 @@ export function repeatOrPrefill(id: string) {
     time: nowHM(),
   }
   stampNew(rec)
-  state.records.push(rec)
+  pushRecord(rec)
   save()
   toastWithUndo('已再记一条', () => { tombstoneRecord(rec.id); toast('已撤销') })
 }
@@ -1184,7 +1253,7 @@ export function saveVaccineFromSheet(babyId: string) {
     rt.vaccines.push(v)
     touchMeta(rt as any)
     if (v.s === 'done') {
-      state.records.push(stampNew({ id: uuid(), babyId, date: actual, time: nowHM(), type: 'vaccine', name: v.n }))
+      pushRecord(stampNew({ id: uuid(), babyId, date: actual, time: nowHM(), type: 'vaccine', name: v.n }))
     }
     save(); closeSheet(); toast('已添加自定义疫苗 ' + v.n)
     return
@@ -1205,7 +1274,7 @@ export function saveVaccineFromSheet(babyId: string) {
     v.s = 'done'
     v.actual = actual
     if (!wasDone) {
-      state.records.push(stampNew({ id: uuid(), babyId, date: actual, time: nowHM(), type: 'vaccine', name: v.n }))
+      pushRecord(stampNew({ id: uuid(), babyId, date: actual, time: nowHM(), type: 'vaccine', name: v.n }))
     }
   } else {
     if (wasDone) {
@@ -1233,7 +1302,7 @@ export function markVaccine(keyOrIndex: string | number) {
   const rec = stampNew({
     id: uuid(), babyId: baby.id, date: v.actual, time: nowHM(), type: 'vaccine', name: v.n,
   })
-  state.records.push(rec)
+  pushRecord(rec)
   save()
   toastWithUndo('已标记接种 ' + v.n + '（实际日期今天，可编辑）', () => { unmarkVaccine(index, true) })
 }
@@ -1278,7 +1347,29 @@ export function deleteCustomVaccine(keyOrIndex: string | number) {
 export { formatFriendlyLocal }
 
 export function suspectedPairs() {
-  return findSuspectedDuplicates(aliveRecords(), state.duplicateIgnores || [])
+  ensureRecordIndex()
+  const babyId = state.currentBabyId || ''
+  const ignores = state.duplicateIgnores || []
+  const ignoresKey = ignores.length <= 8 ? ignores.join(',') : `${ignores.length}:${ignores[0]}:${ignores[ignores.length - 1]}`
+  if (
+    dupCache
+    && dupCache.epoch === recordsEpoch
+    && dupCache.babyId === babyId
+    && dupCache.ignoresLen === ignores.length
+    && dupCache.ignoresKey === ignoresKey
+  ) {
+    return dupCache.pairs
+  }
+  const pairs = findSuspectedDuplicates(aliveRecords(), ignores)
+  dupCache = { epoch: recordsEpoch, babyId, ignoresLen: ignores.length, ignoresKey, pairs }
+  return pairs
+}
+
+/** Ids involved in suspected pairs (shared by list rows). */
+export function suspectedDupIdSet(): Set<string> {
+  const s = new Set<string>()
+  for (const p of suspectedPairs()) { s.add(p.a); s.add(p.b) }
+  return s
 }
 
 export function mergeDuplicatePair(keepId: string, dropId: string) {
@@ -1292,6 +1383,7 @@ export function mergeDuplicatePair(keepId: string, dropId: string) {
   tomb.deleted = true
   touchMeta(tomb as any)
   touchMeta(stay as any)
+  noteRecordsChanged()
   save()
   toast('已合并为一条，并同步删除另一条')
 }
@@ -1299,6 +1391,7 @@ export function mergeDuplicatePair(keepId: string, dropId: string) {
 export function ignoreDuplicatePair(a: string, b: string) {
   const k = pairKey(a, b)
   if (!state.duplicateIgnores.includes(k)) state.duplicateIgnores.push(k)
+  dupCache = null
   save()
   toast('已忽略这对疑似重复')
 }
@@ -1401,29 +1494,88 @@ function isoFromDateTime(date: string, time: string) {
   return Number.isNaN(d.getTime()) ? nowISO() : d.toISOString()
 }
 
-/** Import / smart-record write path: new UUID, current baby, skip 10s double-tap, then save+sync. */
+function prepareImportRec(raw: RecordItem, babyId: string): RecordItem {
+  const rec: RecordItem = { ...raw }
+  rec.id = uuid()
+  rec.babyId = babyId
+  rec.deleted = false
+  rec.updatedByDevice = state.deviceId
+  if (!rec.caregiverName) rec.caregiverName = state.caregiverName || '我'
+  rec.createdAt = rec.createdAt || isoFromDateTime(rec.date, rec.time)
+  rec.updatedAt = rec.updatedAt || rec.createdAt
+  return rec
+}
+
+/** Small-batch sync write (smart-record / few rows). Large imports should use applyImportedRecordsAsync. */
 export function applyImportedRecords(recs: RecordItem[]): { imported: number; skipped: number } {
   const baby = currentBaby()
   if (!baby) { toast('请先创建宝宝档案，再导入记录'); return { imported: 0, skipped: 0 } }
   const exist = new Set(aliveRecords().filter(r => r.babyId === baby.id).map(r => dedupKey(baby.id, r)))
-  let imported = 0, skipped = 0
+  const batch: RecordItem[] = []
+  let skipped = 0
   for (const raw of recs) {
-    const rec: RecordItem = { ...raw }
-    rec.id = uuid()
-    rec.babyId = baby.id
-    rec.deleted = false
-    rec.updatedByDevice = state.deviceId
-    if (!rec.caregiverName) rec.caregiverName = state.caregiverName || '我'
-    rec.createdAt = rec.createdAt || isoFromDateTime(rec.date, rec.time)
-    rec.updatedAt = rec.updatedAt || rec.createdAt
+    const rec = prepareImportRec(raw, baby.id)
     const key = dedupKey(baby.id, rec)
     if (exist.has(key)) { skipped++; continue }
     exist.add(key)
-    state.records.push(rec)
-    imported++
+    batch.push(rec)
   }
-  if (imported) save()
-  return { imported, skipped }
+  if (batch.length) {
+    state.records = state.records.concat(batch)
+    noteRecordsChanged()
+    save()
+  }
+  return { imported: batch.length, skipped }
+}
+
+export type ImportProgress = { phase: 'dedupe' | 'write' | 'save' | 'done'; done: number; total: number }
+
+/**
+ * Chunked import: yields to the main thread between batches so the UI stays responsive.
+ * Dedup semantics match applyImportedRecords (no overwrite of existing).
+ */
+export async function applyImportedRecordsAsync(
+  recs: RecordItem[],
+  onProgress?: (p: ImportProgress) => void,
+): Promise<{ imported: number; skipped: number }> {
+  const baby = currentBaby()
+  if (!baby) { toast('请先创建宝宝档案，再导入记录'); return { imported: 0, skipped: 0 } }
+  const total = recs.length
+  onProgress?.({ phase: 'dedupe', done: 0, total })
+  await yieldToMain()
+  const exist = new Set(aliveRecords().filter(r => r.babyId === baby.id).map(r => dedupKey(baby.id, r)))
+  const prepared: RecordItem[] = []
+  let skipped = 0
+  const CHUNK = 250
+  for (let i = 0; i < recs.length; i++) {
+    const rec = prepareImportRec(recs[i], baby.id)
+    const key = dedupKey(baby.id, rec)
+    if (exist.has(key)) skipped++
+    else { exist.add(key); prepared.push(rec) }
+    if (i % CHUNK === CHUNK - 1) {
+      onProgress?.({ phase: 'dedupe', done: i + 1, total })
+      await yieldToMain()
+    }
+  }
+  onProgress?.({ phase: 'write', done: 0, total: prepared.length })
+  await yieldToMain()
+  // One concat per chunk — avoids N reactive pushes freezing the UI.
+  let written = 0
+  for (let i = 0; i < prepared.length; i += CHUNK) {
+    const slice = prepared.slice(i, i + CHUNK)
+    state.records = state.records.concat(slice)
+    written += slice.length
+    noteRecordsChanged()
+    onProgress?.({ phase: 'write', done: written, total: prepared.length })
+    await yieldToMain()
+  }
+  if (prepared.length) {
+    onProgress?.({ phase: 'save', done: prepared.length, total: prepared.length })
+    await yieldToMain()
+    save()
+  }
+  onProgress?.({ phase: 'done', done: prepared.length, total: prepared.length })
+  return { imported: prepared.length, skipped }
 }
 
 export function applySmartDrafts(drafts: SmartDraft[]): { imported: number; skipped: number } {

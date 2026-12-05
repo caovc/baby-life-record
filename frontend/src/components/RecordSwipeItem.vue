@@ -5,7 +5,7 @@ import { Modal } from '@antdv-next/mobile'
 import type { RecordItem } from '../lib/types'
 import { EDITABLE, META } from '../lib/types'
 import { TypeIcons, iconNode } from '../lib/icons'
-import { recTitle, openRecordEditor, deleteRecordWithUndo, repeatOrPrefill, suspectedPairs } from '../lib/store'
+import { recTitle, openRecordEditor, deleteRecordWithUndo, repeatOrPrefill, suspectedDupIdSet } from '../lib/store'
 import { registerSwipeReveal, registerSwipeClose } from '../lib/swipeGroup'
 import { canQuickRepeat, canPrefillRepeat, canSwipeEdit } from '../lib/swipeActions'
 
@@ -14,6 +14,7 @@ const props = defineProps<{
   clickable?: boolean
   showCaregiver?: boolean
   showDup?: boolean
+  dupIds?: Set<string>
 }>()
 
 const emit = defineEmits<{
@@ -28,9 +29,7 @@ watch(() => props.record.id, () => {
 
 const pairSet = computed(() => {
   if (!props.showDup) return new Set<string>()
-  const s = new Set<string>()
-  for (const p of suspectedPairs()) { s.add(p.a); s.add(p.b) }
-  return s
+  return props.dupIds || suspectedDupIdSet()
 })
 
 const leftActions = computed<SwipeActionItem[]>(() => {

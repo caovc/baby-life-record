@@ -2,7 +2,7 @@
 
 家庭用的宝宝生活记录 App，界面是「薄荷庭院」风格（主色 `#4CAF7D`）。技术栈为 [Wails](https://wails.io) v3.1 + Vue 3 + [Ant Design Mobile](https://antdv-next.github.io/mobile/)（`@antdv-next/mobile`）。
 
-当前版本 **0.3.9**（`versionCode` 13），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
+当前版本 **0.3.10**（`versionCode` 14），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
 
 ## 功能
 
@@ -26,7 +26,7 @@
 
 安装包和源码包在 [Releases](https://github.com/caovc/baby-life-record/releases) 下载，不会放进 Git 仓库。
 
-- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.9.apk`。0.3.9 修复安卓国内机误报「没有系统语音识别」：除 `RecognitionService` 外还检测 `ACTION_RECOGNIZE_SPEECH`，必要时回退系统语音输入界面；并保留 0.3.5–0.3.8 的安全区、iOS Speech/Vision、内容区滚动与 tipa ARC 单独编译。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
+- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.10.apk`。0.3.10 做整应用性能优化：导入分片写入并显示进度、tab 用 KeepAlive、按日索引、`lastOf` 不再全表排序、疑似重复改为分组扫描并缓存；保留 0.3.5–0.3.9 的安全区、滚动、iOS Speech/Vision、tipa ARC、安卓语音系统界面回退。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
 - **TrollStore tipa**：不需要苹果开发者证书。用 TrollStore 在支持的系统上打开安装。公开资料大致为 iOS 14.0b2–16.6.1、16.7 RC、17.0；16.7.x 除该 RC 以及 17.0.1 以上一般不行。请以 [TrollStore](https://github.com/opa334/TrollStore) 说明为准。
 
 ## GitHub Actions
