@@ -168,8 +168,9 @@ async function confirmSave() {
   try {
     const { imported, skipped } = applySmartDrafts(keep)
     if (imported) {
-      toast(skipped ? `已保存 ${imported} 条，跳过 ${skipped} 条重复` : `已保存 ${imported} 条记录`)
-      closeSmartRecord()
+      toast(skipped ? `已保存 ${imported} 条，跳过 ${skipped} 条重复，可以继续记录` : `已保存 ${imported} 条，可以继续记录`)
+      text.value = ''
+      drafts.value = []
     } else toast(skipped ? '这些记录已经存在，没有重复写入' : '没有可保存的记录')
   } finally { saving.value = false }
 }
@@ -204,8 +205,8 @@ onUnmounted(() => {
       <am-notice-bar v-if="permNote" color="warning" wrap :closeable="true" @close="permNote = ''">{{ permNote }}</am-notice-bar>
 
       <div v-if="tab === 'paste'" class="smart-pane">
-        <p class="catchup-lead">从微信复制消息，或手动粘贴。解析在手机本地完成，不会把记录发到云端。</p>
-        <am-textarea v-model:value="text" placeholder="例如：昨天下午三点喂了 150 毫升奶粉" :rows="5" auto-size />
+        <p class="catchup-lead">从微信复制消息，或一次粘贴多条记录。解析在手机本地完成，不会把记录发到云端。</p>
+        <am-textarea v-model:value="text" placeholder="一次可粘贴多条，例如：15:26 母乳10分钟，16:00 换尿布" :rows="5" auto-size />
         <div class="title-action-row" style="margin-top:10px">
           <am-button fill="outline" color="primary" @click="pasteClipboard">读取剪贴板</am-button>
           <am-button color="primary" :disabled="!text.trim()" @click="runParse()">解析</am-button>
@@ -222,7 +223,7 @@ onUnmounted(() => {
           <am-button v-else color="danger" @click="stopVoice">停止并解析</am-button>
         </div>
         <div v-if="listening" class="muted" style="margin-top:8px">正在听…</div>
-        <am-textarea v-model:value="text" placeholder="转写文字会显示在这里，也可以改" :rows="4" style="margin-top:10px" />
+        <am-textarea v-model:value="text" placeholder="转写会显示在这里。一句话里的多条记录会一起解析" :rows="4" style="margin-top:10px" />
         <am-button style="margin-top:10px" color="primary" fill="outline" :disabled="!text.trim()" @click="runParse()">用当前文字解析</am-button>
       </div>
 
@@ -233,7 +234,7 @@ onUnmounted(() => {
           <span class="action-label">{{ ocrBusy ? '正在识别…' : '选择截图' }}</span>
           <input type="file" accept="image/*" style="display:none" :disabled="ocrBusy" @change="onPickImage">
         </label>
-        <am-textarea v-model:value="text" placeholder="识别结果可以在这里修改" :rows="4" style="margin-top:10px" />
+        <am-textarea v-model:value="text" placeholder="识别结果可以修改。多条记录会一起列出来" :rows="4" style="margin-top:10px" />
         <am-button style="margin-top:10px" color="primary" fill="outline" :disabled="!text.trim()" @click="runParse()">用当前文字解析</am-button>
       </div>
 
