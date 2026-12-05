@@ -5,14 +5,14 @@ import java.util.Locale;
 
 /**
  * Pure decisions for Android speech input. No Android SDK types, so the
- * iQOO silence / fallback rules can be tested on a plain JVM.
+ * silence / fallback rules can be tested on a plain JVM.
  *
- * <p>Error integers match {@code android.speech.SpeechRecognizer} and are
- * stable public API values. A verified vivo/iQOO {@code RecognitionService}
- * class is intentionally absent: public package lists name
- * {@code com.vivo.agent} and {@code com.vivo.assistant} only, and
- * {@code FakeRecognitionService} is a known-bad bind target (Huawei and the
- * same class name on other OEMs). Do not invent a vendor class.
+ * <p>A 2.5s silence fallback applies on every Android device. Domestic OEMs
+ * (vivo/iQOO, Xiaomi/Redmi/POCO, Huawei/Honor, OPPO/OnePlus/realme, Meizu)
+ * also skip a missing in-app engine and fall back when that engine errors
+ * before it is ready. No vendor RecognitionService class is hardcoded:
+ * public package lists name {@code com.vivo.agent} and {@code com.vivo.assistant}
+ * only, and {@code FakeRecognitionService} is a known-bad bind target.
  */
 public final class SpeechFallbackPolicy {
     public static final long SILENCE_TIMEOUT_MS = 2500L;
@@ -69,9 +69,12 @@ public final class SpeechFallbackPolicy {
 
     private SpeechFallbackPolicy() {}
 
-    /** Manufacturer or brand contains vivo / iqoo, case-insensitive. */
-    public static boolean isVivoFamily(String manufacturer, String brand) {
-        return containsVivoOrIqoo(manufacturer) || containsVivoOrIqoo(brand);
+    /**
+     * Manufacturer or brand contains a domestic OEM token, case-insensitive:
+     * vivo, iqoo, xiaomi, redmi, poco, huawei, honor, oppo, oneplus, realme, meizu.
+     */
+    public static boolean isDomesticOem(String manufacturer, String brand) {
+        return containsDomesticOem(manufacturer) || containsDomesticOem(brand);
     }
 
     public static boolean isFakeRecognitionService(String className) {
@@ -79,12 +82,12 @@ public final class SpeechFallbackPolicy {
     }
 
     /**
-     * On vivo/iQOO, do not bind the default recognizer when no real
+     * On a domestic OEM, do not bind the default recognizer when no real
      * RecognitionService is advertised. That default often attaches to
      * FakeRecognitionService, startListening returns, and no text arrives.
      */
-    public static boolean preferSystemUiWithoutInApp(boolean vivoFamily, int realRecognitionServiceCount) {
-        return vivoFamily && realRecognitionServiceCount <= 0;
+    public static boolean preferSystemUiWithoutInApp(boolean domesticOem, int realRecognitionServiceCount) {
+        return domesticOem && realRecognitionServiceCount <= 0;
     }
 
     /**
@@ -105,16 +108,16 @@ public final class SpeechFallbackPolicy {
      */
     public static Action onRecognizerError(
             int error,
-            boolean vivoFamily,
+            boolean domesticOem,
             boolean heardReadyOrResult,
             boolean recognitionAvailable,
             boolean userStopped,
             boolean systemUiAlreadyPending) {
         if (userStopped || systemUiAlreadyPending) return Action.IGNORE;
-        // Mic denial stays a permission message even on iQOO.
+        // Mic denial stays a permission message on every brand.
         if (error == ERROR_INSUFFICIENT_PERMISSIONS) return Action.REPORT_ERROR;
-        // Engine bound and then failed before it was actually listening.
-        if (vivoFamily && !heardReadyOrResult) return Action.FALLBACK_SYSTEM_UI;
+        // Domestic engine bound and then failed before it was actually listening.
+        if (domesticOem && !heardReadyOrResult) return Action.FALLBACK_SYSTEM_UI;
         if (error == ERROR_AUDIO || error == ERROR_SERVER) return Action.FALLBACK_SYSTEM_UI;
         if (error == ERROR_CLIENT && !recognitionAvailable) return Action.FALLBACK_SYSTEM_UI;
         return Action.REPORT_ERROR;
@@ -166,10 +169,18 @@ public final class SpeechFallbackPolicy {
         }
     }
 
-    private static boolean containsVivoOrIqoo(String value) {
-        if (value == null) return false;
+    private static final String[] DOMESTIC_OEM_TOKENS = new String[] {
+            "vivo", "iqoo", "xiaomi", "redmi", "poco",
+            "huawei", "honor", "oppo", "oneplus", "realme", "meizu"
+    };
+
+    private static boolean containsDomesticOem(String value) {
+        if (value == null || value.isEmpty()) return false;
         String lower = value.toLowerCase(Locale.ROOT);
-        return lower.contains("vivo") || lower.contains("iqoo");
+        for (String token : DOMESTIC_OEM_TOKENS) {
+            if (lower.contains(token)) return true;
+        }
+        return false;
     }
 
     private static String chooseFromExtras(TextExtras extras, String... keysInOrder) {

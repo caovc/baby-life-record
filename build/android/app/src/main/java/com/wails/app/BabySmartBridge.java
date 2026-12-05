@@ -39,12 +39,11 @@ import java.util.Locale;
  * ACTION_RECOGNIZE_SPEECH. Copy must not lead with "没有语音识别服务" while a path
  * may still work.
  *
- * startListening() returning is not success. vivo/iQOO engines often bind and
- * then never call onReadyForSpeech or onResults. A short silence timeout
- * destroys that recognizer and opens the system voice UI. No vivo
- * RecognitionService class is hardcoded: public sources only confirm the
- * com.vivo.agent / com.vivo.assistant packages, and FakeRecognitionService
- * is skipped rather than bound.
+ * startListening() returning is not success. A short silence timeout on every
+ * Android phone destroys that recognizer and opens the system voice UI.
+ * Domestic OEMs (vivo/iQOO, Xiaomi/Redmi/POCO, Huawei/Honor, OPPO/OnePlus/realme,
+ * Meizu) also skip a fake or missing in-app engine. No vendor RecognitionService
+ * class is hardcoded, and FakeRecognitionService is skipped rather than bound.
  */
 public class BabySmartBridge {
     static final int MIC_PERMISSION_REQUEST = 7101;
@@ -56,7 +55,7 @@ public class BabySmartBridge {
     private Runnable silenceWatch;
     private int speechGeneration = 0;
     private boolean speechProgress = false;
-    private boolean vivoFamily = false;
+    private boolean domesticOem = false;
     private boolean listening = false;
     private boolean speechUiPending = false;
     private boolean suppressUiFallback = false;
@@ -348,7 +347,7 @@ public class BabySmartBridge {
         suppressUiFallback = false;
         speechProgress = false;
         speechSettled = false;
-        vivoFamily = SpeechFallbackPolicy.isVivoFamily(Build.MANUFACTURER, Build.BRAND);
+        domesticOem = SpeechFallbackPolicy.isDomesticOem(Build.MANUFACTURER, Build.BRAND);
         if (tryStartInAppRecognizer()) {
             // startListening() returned is not success. Arm the silence timeout
             // unless the engine already answered, the user stopped, or the system UI is opening.
@@ -362,12 +361,12 @@ public class BabySmartBridge {
 
     private boolean tryStartInAppRecognizer() {
         List<ComponentName> candidates = candidateRecognitionComponents();
-        if (SpeechFallbackPolicy.preferSystemUiWithoutInApp(vivoFamily, candidates.size())) {
-            Log.i(TAG, "vivo/iqoo has no real RecognitionService; opening system voice UI");
+        if (SpeechFallbackPolicy.preferSystemUiWithoutInApp(domesticOem, candidates.size())) {
+            Log.i(TAG, "domestic OEM has no real RecognitionService; opening system voice UI");
             return false;
         }
-        // Default recognizer last. On vivo this is skipped when nothing real is advertised,
-        // because the default bind is often FakeRecognitionService and then stays silent.
+        // Default recognizer last. On a domestic OEM this is skipped when nothing real
+        // is advertised, because that bind is often FakeRecognitionService and then stays silent.
         candidates.add(null);
         for (ComponentName cn : candidates) {
             if (speechUiPending || suppressUiFallback) return true;
@@ -426,7 +425,7 @@ public class BabySmartBridge {
                 listening = false;
                 SpeechFallbackPolicy.Action action = SpeechFallbackPolicy.onRecognizerError(
                         error,
-                        vivoFamily,
+                        domesticOem,
                         speechProgress,
                         hasRecognitionService(),
                         suppressUiFallback,
@@ -485,7 +484,7 @@ public class BabySmartBridge {
         launchSystemVoiceUi();
     }
 
-    /** Silence timeout or an immediate vivo/iQOO engine error. */
+    /** Silence timeout, or an immediate error on a domestic OEM. */
     private void openSystemUiFromFallback(int generation) {
         if (generation != speechGeneration) return;
         if (suppressUiFallback || speechUiPending) return;

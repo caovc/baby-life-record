@@ -30,6 +30,7 @@ public final class SpeechFallbackPolicyTest {
         vivoWithoutRealServiceSkipsInApp();
         fakeClassIsNotARealRecognizer();
         manufacturerDetection();
+        domesticOemEarlyPath();
         inAppBundlePrefersResultsRecognition();
         activityResultReadsBothKeys();
         blankPrimaryFallsThrough();
@@ -141,24 +142,24 @@ public final class SpeechFallbackPolicyTest {
         check(SpeechFallbackPolicy.onRecognizerError(
                         SpeechFallbackPolicy.ERROR_CLIENT, false, false, true, false, false)
                         == SpeechFallbackPolicy.Action.REPORT_ERROR,
-                "ERROR_CLIENT with a real service stays a message off vivo");
+                "ERROR_CLIENT with a real service stays a message off domestic OEMs");
         check(SpeechFallbackPolicy.onRecognizerError(
                         SpeechFallbackPolicy.ERROR_NO_MATCH, false, false, true, false, false)
                         == SpeechFallbackPolicy.Action.REPORT_ERROR,
-                "non-vivo no-match does not force the system UI");
+                "non-domestic no-match does not force the system UI");
         check(SpeechFallbackPolicy.onRecognizerError(
                         SpeechFallbackPolicy.ERROR_RECOGNIZER_BUSY, false, false, false, false, false)
                         == SpeechFallbackPolicy.Action.REPORT_ERROR,
-                "busy stays a message off vivo");
+                "busy stays a message off domestic OEMs");
     }
 
     private static void vivoWithoutRealServiceSkipsInApp() {
         check(SpeechFallbackPolicy.preferSystemUiWithoutInApp(true, 0),
-                "iQOO with only a fake/empty service prefers the system UI");
+                "domestic OEM with only a fake/empty service prefers the system UI");
         check(!SpeechFallbackPolicy.preferSystemUiWithoutInApp(true, 1),
                 "a real advertised RecognitionService is still tried first");
         check(!SpeechFallbackPolicy.preferSystemUiWithoutInApp(false, 0),
-                "non-vivo still tries the default recognizer");
+                "non-domestic still tries the default recognizer");
     }
 
     private static void fakeClassIsNotARealRecognizer() {
@@ -175,14 +176,103 @@ public final class SpeechFallbackPolicyTest {
     }
 
     private static void manufacturerDetection() {
-        check(SpeechFallbackPolicy.isVivoFamily("vivo", "vivo"), "vivo");
-        check(SpeechFallbackPolicy.isVivoFamily("VIVO", "Vivo"), "case");
-        check(SpeechFallbackPolicy.isVivoFamily("iQOO", "iQOO"), "iqoo manufacturer");
-        check(SpeechFallbackPolicy.isVivoFamily("vivo", "iQOO"), "vivo brand iqoo");
-        check(SpeechFallbackPolicy.isVivoFamily(null, "IQOO Neo"), "brand only");
-        check(!SpeechFallbackPolicy.isVivoFamily("Xiaomi", "Redmi"), "xiaomi is not vivo");
-        check(!SpeechFallbackPolicy.isVivoFamily(null, null), "null oem");
-        check(!SpeechFallbackPolicy.isVivoFamily("", "BBK"), "bbk alone is not enough");
+        check(SpeechFallbackPolicy.isDomesticOem("vivo", "vivo"), "vivo");
+        check(SpeechFallbackPolicy.isDomesticOem("VIVO", "Vivo"), "case");
+        check(SpeechFallbackPolicy.isDomesticOem("iQOO", "iQOO"), "iqoo manufacturer");
+        check(SpeechFallbackPolicy.isDomesticOem("vivo", "iQOO"), "vivo brand iqoo");
+        check(SpeechFallbackPolicy.isDomesticOem(null, "IQOO Neo"), "brand only");
+        check(SpeechFallbackPolicy.isDomesticOem("Xiaomi", "Redmi"), "xiaomi/redmi");
+        check(SpeechFallbackPolicy.isDomesticOem("Xiaomi", "POCO"), "poco");
+        check(SpeechFallbackPolicy.isDomesticOem("HUAWEI", "HONOR"), "huawei/honor");
+        check(SpeechFallbackPolicy.isDomesticOem("OPPO", "OPPO"), "oppo");
+        check(SpeechFallbackPolicy.isDomesticOem("OnePlus", "OnePlus"), "oneplus");
+        check(SpeechFallbackPolicy.isDomesticOem("realme", "realme"), "realme");
+        check(SpeechFallbackPolicy.isDomesticOem("Meizu", "Meizu"), "meizu");
+        check(!SpeechFallbackPolicy.isDomesticOem("samsung", "samsung"), "samsung is not domestic");
+        check(!SpeechFallbackPolicy.isDomesticOem("Google", "Pixel"), "pixel is not domestic");
+        check(!SpeechFallbackPolicy.isDomesticOem(null, null), "null oem");
+        check(!SpeechFallbackPolicy.isDomesticOem("", "BBK"), "bbk alone is not enough");
+        check(!SpeechFallbackPolicy.isDomesticOem(null, "ColorOS"), "coloros brand alone is not a token");
+    }
+
+    private static void domesticOemEarlyPath() {
+        boolean xiaomi = SpeechFallbackPolicy.isDomesticOem("Xiaomi", "Redmi");
+        check(SpeechFallbackPolicy.onSilence(false, false, false)
+                        == SpeechFallbackPolicy.Action.FALLBACK_SYSTEM_UI,
+                "silence falls back on every Android phone, including Xiaomi");
+        check(SpeechFallbackPolicy.preferSystemUiWithoutInApp(xiaomi, 0),
+                "Xiaomi with zero real services prefers the system UI");
+        check(!SpeechFallbackPolicy.preferSystemUiWithoutInApp(xiaomi, 1),
+                "Xiaomi still tries a real RecognitionService first");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_CLIENT, xiaomi, false, true, false, false)
+                        == SpeechFallbackPolicy.Action.FALLBACK_SYSTEM_UI,
+                "Xiaomi error before ready opens the system UI");
+        check(SpeechFallbackPolicy.onSilence(false, true, false)
+                        == SpeechFallbackPolicy.Action.IGNORE,
+                "stop on Xiaomi does not fall back");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_INSUFFICIENT_PERMISSIONS,
+                        xiaomi, false, true, false, false)
+                        == SpeechFallbackPolicy.Action.REPORT_ERROR,
+                "Xiaomi mic denial does not open the system UI");
+        MapExtras xiaomiResult = new MapExtras();
+        xiaomiResult.lists.put(SpeechFallbackPolicy.KEY_RESULTS_RECOGNITION,
+                Collections.singletonList("小米转写"));
+        check(SpeechFallbackPolicy.chooseInAppResult(xiaomiResult).equals("小米转写"),
+                "Xiaomi real result string is chosen");
+
+        boolean huawei = SpeechFallbackPolicy.isDomesticOem("Huawei", "Honor");
+        check(SpeechFallbackPolicy.isFakeRecognitionService(
+                        "com.huawei.vassistant.ui.FakeRecognitionService"),
+                "Huawei FakeRecognitionService is skipped");
+        check(SpeechFallbackPolicy.preferSystemUiWithoutInApp(huawei, 0),
+                "Huawei with only a fake or missing service prefers the system UI");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_NO_MATCH, huawei, false, false, false, false)
+                        == SpeechFallbackPolicy.Action.FALLBACK_SYSTEM_UI,
+                "Huawei error before ready opens the system UI");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_CLIENT, huawei, false, false, true, false)
+                        == SpeechFallbackPolicy.Action.IGNORE,
+                "Huawei stop does not fall back");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_INSUFFICIENT_PERMISSIONS,
+                        huawei, false, false, false, false)
+                        == SpeechFallbackPolicy.Action.REPORT_ERROR,
+                "Huawei mic denial does not open the system UI");
+        MapExtras huaweiResult = new MapExtras();
+        huaweiResult.arrays.put(SpeechFallbackPolicy.KEY_EXTRA_RESULTS, new String[] {"华为识别结果"});
+        check(SpeechFallbackPolicy.chooseActivityResult(huaweiResult).equals("华为识别结果"),
+                "Huawei real result string is chosen");
+
+        boolean oppo = SpeechFallbackPolicy.isDomesticOem("OPPO", "ColorOS");
+        check(oppo, "OPPO manufacturer is a domestic OEM even when the brand is ColorOS");
+        check(SpeechFallbackPolicy.preferSystemUiWithoutInApp(oppo, 0),
+                "OPPO/ColorOS with zero real services prefers the system UI");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_RECOGNIZER_BUSY, oppo, false, true, false, false)
+                        == SpeechFallbackPolicy.Action.FALLBACK_SYSTEM_UI,
+                "OPPO error before ready opens the system UI");
+        check(SpeechFallbackPolicy.onSilence(false, true, false)
+                        == SpeechFallbackPolicy.Action.IGNORE,
+                "OPPO stop does not fall back");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_INSUFFICIENT_PERMISSIONS,
+                        oppo, false, true, false, true)
+                        == SpeechFallbackPolicy.Action.IGNORE,
+                "in-flight system UI does not start a second OPPO session");
+        check(SpeechFallbackPolicy.onRecognizerError(
+                        SpeechFallbackPolicy.ERROR_INSUFFICIENT_PERMISSIONS,
+                        SpeechFallbackPolicy.isDomesticOem("OnePlus", "realme"),
+                        false, true, false, false)
+                        == SpeechFallbackPolicy.Action.REPORT_ERROR,
+                "OnePlus/realme mic denial does not open the system UI");
+        MapExtras oppoResult = new MapExtras();
+        oppoResult.lists.put(SpeechFallbackPolicy.KEY_RESULTS_RECOGNITION,
+                Collections.singletonList("下午喂了奶"));
+        check(SpeechFallbackPolicy.chooseInAppResult(oppoResult).equals("下午喂了奶"),
+                "OPPO real result string is chosen");
     }
 
     private static void inAppBundlePrefersResultsRecognition() {
