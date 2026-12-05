@@ -65,11 +65,20 @@ export const usingBackend = ref(false)
 export const needsSetup = ref(true)
 export const savingSheet = ref(false)
 export const syncBusy = ref(false)
+export const syncHint = ref('')
+export const syncHintWarn = ref(false)
 
 let saveTimer: number | undefined
 let syncTimer: number | undefined
+let pollTimer: number | undefined
 let storageApi: any = null
 let lastSubmit: { at: number; rec: RecordItem } | null = null
+/** Bumped only by a user edit. A cloud apply must not move it. */
+let localEpoch = 0
+let syncedEpoch = 0
+let syncFollowUp = false
+let followWantsToast = false
+let followWantsAnnounce = false
 
 /** Bumped on any records / ignore-list change so day index + dup cache rebuild. */
 let recordsEpoch = 0
@@ -94,7 +103,7 @@ export function noteRecordsChanged() {
 }
 
 function pushRecord(rec: RecordItem) {
-  pushRecord(rec)
+  state.records.push(rec)
   noteRecordsChanged()
 }
 
@@ -339,7 +348,10 @@ export async function initStorage() {
     }
     storageReady.value = true
     if (status !== 'corrupt') void syncReminders(state)
-    if (state.sync?.autoSync) scheduleSync(1500)
+    if (state.sync?.autoSync) {
+      void syncNow(true, { announce: true })
+      armQuietSyncPoll()
+    }
   } catch (e: any) {
     // Browser UI preview: Call fails with no native bridge — fall back quietly.
     if (!hasNativeBridge()) {
@@ -354,7 +366,9 @@ export async function initStorage() {
   }
 }
 
-export function save() {
+export function save(opts?: { sync?: boolean }) {
+  const userEdit = isUserEdit(opts)
+  if (userEdit) localEpoch++
   window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(async () => {
     try {
@@ -365,67 +379,160 @@ export function save() {
       toast('保存失败，请稍后重试')
     }
     void syncReminders(state)
-    if (state.sync?.autoSync) scheduleSync(4000)
+    if (!state.sync?.autoSync) {
+      disarmQuietSyncPoll()
+      return
+    }
+    if (userEdit) {
+      scheduleSync(2500)
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') armQuietSyncPoll()
+    }
   }, 120)
+}
+
+function isUserEdit(opts?: { sync?: boolean }): boolean {
+  if (!opts || typeof opts !== 'object') return true
+  return opts.sync !== false
 }
 
 export function persistNotificationPrefs() { save() }
 
-function scheduleSync(delay = 3000) {
+/** Quiet pull while the app is on screen. Does not delay an open or a save. */
+export function armQuietSyncPoll() {
+  if (pollTimer) window.clearInterval(pollTimer)
+  pollTimer = window.setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+    if (!state.sync?.autoSync) return
+    void syncNow(true)
+  }, 50_000)
+}
+
+export function disarmQuietSyncPoll() {
+  if (pollTimer) window.clearInterval(pollTimer)
+  pollTimer = undefined
+}
+
+function scheduleSync(delay = 2500) {
+  if (localEpoch === syncedEpoch) return
+  if (syncBusy.value) {
+    syncFollowUp = true
+    return
+  }
   window.clearTimeout(syncTimer)
-  syncTimer = window.setTimeout(() => { void syncNow(true) }, delay)
+  syncTimer = window.setTimeout(() => {
+    if (localEpoch === syncedEpoch) return
+    void syncNow(true)
+  }, delay)
 }
 
 function syncFailMessage(raw: unknown): string {
-  const s = String(raw || '').trim()
+  const s = String(raw ?? '').trim()
   if (!s) return '同步失败'
-  // Never surface Go English strings like "no app state stored".
-  if (/no app state stored|ErrEmpty|sql:|sqlite|EOF|panic/i.test(s)) {
-    return '同步失败，请稍后重试或检查坚果云设置'
-  }
-  if (/[一-鿿]/.test(s)) return s.startsWith('同步') ? s : s
-  return '同步失败，请稍后重试'
+  const chars = Array.from(s)
+  if (chars.length <= 400) return s
+  return chars.slice(0, 400).join('') + '…'
 }
 
-export async function syncNow(silent = false) {
-  const api = await loadStorageApi()
-  if (!api?.SyncNow) {
-    if (!silent) toast('当前环境无法同步')
+function cloudNotConfigured(msg: string): boolean {
+  return msg.includes('请先填写坚果云') || msg.includes('请先设置备份加密口令')
+}
+
+function showSyncFailure(message: string, silent: boolean) {
+  const msg = syncFailMessage(message || '同步失败')
+  if (!silent) toast(msg)
+  if (cloudNotConfigured(message) || cloudNotConfigured(msg)) {
+    if (syncHint.value.startsWith('正在同步')) {
+      syncHint.value = ''
+      syncHintWarn.value = false
+    }
     return
   }
-  if (syncBusy.value) return
+  syncHint.value = '还不是最新：' + msg
+  syncHintWarn.value = true
+}
+
+export async function syncNow(silent = false, opts?: { announce?: boolean }) {
+  const announce = !!opts?.announce
+  if (announce) {
+    syncHint.value = '正在同步最新记录…'
+    syncHintWarn.value = false
+  }
+  if (syncBusy.value) {
+    syncFollowUp = true
+    if (!silent) followWantsToast = true
+    if (announce) followWantsAnnounce = true
+    return
+  }
   syncBusy.value = true
-  // Always hand the in-memory draft to the backend so an empty SQLite (skipped
-  // Bootstrap / reinstall) can still merge instead of failing on ErrEmpty.
-  const localDraft = JSON.stringify(state)
+  let syncedThisRun = false
   try {
-    // Persist first when backend is live so LoadState sees the latest edits.
-    if (usingBackend.value && storageApi) {
-      try { await storageApi.SaveState(localDraft) } catch { /* SyncNow still gets the draft */ }
+    const api = await loadStorageApi()
+    if (!api?.SyncNow) {
+      if (announce && syncHint.value.startsWith('正在同步')) {
+        syncHint.value = ''
+        syncHintWarn.value = false
+      }
+      if (!silent) toast('当前环境无法同步')
+      return
     }
-    const res = await api.SyncNow(localDraft)
-    const ok = !!(res?.ok ?? res?.OK)
-    const message = res?.message || res?.Message || ''
-    const stateJson = res?.stateJson || res?.StateJSON || ''
-    if (ok) {
+    let settled = false
+    for (let attempt = 0; attempt < 6 && !settled; attempt++) {
+      const epoch = localEpoch
+      // Hand the in-memory draft over so an empty SQLite can still merge.
+      const localDraft = JSON.stringify(state)
+      if (usingBackend.value && storageApi) {
+        try { await storageApi.SaveState(localDraft) } catch { /* SyncNow still gets the draft */ }
+      }
+      if (localEpoch !== epoch) continue
+      let res: any
+      try {
+        res = await api.SyncNow(localDraft)
+      } catch (e: any) {
+        if (localEpoch !== epoch) continue
+        if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
+        state.sync.lastSyncResult = 'fail'
+        showSyncFailure(String(e?.message || e || '同步失败'), silent)
+        settled = true
+        break
+      }
+      if (localEpoch !== epoch) continue
+      const ok = !!(res?.ok ?? res?.OK)
+      const message = String(res?.message || res?.Message || '')
+      const stateJson = res?.stateJson || res?.StateJSON || ''
+      if (!ok) {
+        if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
+        state.sync.lastSyncResult = message || 'fail'
+        showSyncFailure(message || '同步失败', silent)
+        settled = true
+        break
+      }
       if (stateJson) applyCloudState(stateJson)
       if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
       state.sync.lastSyncAt = new Date().toISOString()
       state.sync.lastSyncResult = 'ok'
-      save()
+      syncedEpoch = epoch
+      window.clearTimeout(syncTimer)
+      syncedThisRun = true
+      // Persist lastSyncAt without scheduling another sync.
+      save({ sync: false })
+      syncHint.value = ''
+      syncHintWarn.value = false
       if (!silent) toast(message || '同步完成')
-    } else {
-      if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
-      state.sync.lastSyncResult = message || 'fail'
-      // Do NOT bump lastSyncAt on failure (was showing「上次」at the fail time).
-      if (!silent) toast(syncFailMessage(message || '同步失败'))
+      settled = true
     }
-  } catch (e: any) {
-    if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
-    state.sync.lastSyncResult = 'fail'
-    if (!silent) toast(syncFailMessage(e?.message || e))
+    if (!settled) syncFollowUp = true
   } finally {
     syncBusy.value = false
+    if (!syncedThisRun && syncHint.value.startsWith('正在同步') && !syncFollowUp) {
+      syncHint.value = ''
+    }
+    const again = syncFollowUp
+    const wantToast = followWantsToast
+    const wantAnnounce = followWantsAnnounce
+    syncFollowUp = false
+    followWantsToast = false
+    followWantsAnnounce = false
+    if (again) void syncNow(!wantToast, wantAnnounce ? { announce: true } : undefined)
   }
 }
 

@@ -10,12 +10,12 @@ import (
 
 // Shard is one device's encrypted-payload plaintext structure.
 type Shard struct {
-	DeviceID         string           `json:"deviceId"`
-	ExportedAt       string           `json:"exportedAt"`
-	Babies           []map[string]any `json:"babies"`
-	Records          []map[string]any `json:"records"`
-	BabyData         map[string]any   `json:"babyData"`
-	DuplicateIgnores []string         `json:"duplicateIgnores"`
+	DeviceID         string            `json:"deviceId"`
+	ExportedAt       string            `json:"exportedAt"`
+	Babies           []map[string]any  `json:"babies"`
+	Records          []map[string]any  `json:"records"`
+	BabyData         map[string]any    `json:"babyData"`
+	DuplicateIgnores []string          `json:"duplicateIgnores"`
 	CaregiverNames   map[string]string `json:"caregiverNames,omitempty"` // deviceId -> name (optional)
 }
 
@@ -250,6 +250,48 @@ func str(v any) string {
 	default:
 		return fmt.Sprint(t)
 	}
+}
+
+// EnsureCurrentBaby selects the first non-deleted baby when the current id is
+// missing. Incremental sync can import babies onto a device that has none selected.
+func EnsureCurrentBaby(d *Doc) {
+	if d == nil {
+		return
+	}
+	if aliveBaby(d.Babies, d.CurrentBabyID) {
+		return
+	}
+	var ids []string
+	for _, b := range d.Babies {
+		if b == nil || TombstoneActive(b) {
+			continue
+		}
+		id := str(b["id"])
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		d.CurrentBabyID = ""
+		return
+	}
+	d.CurrentBabyID = ids[0]
+}
+
+func aliveBaby(babies []map[string]any, id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false
+	}
+	for _, b := range babies {
+		if b == nil || str(b["id"]) != id {
+			continue
+		}
+		return !TombstoneActive(b)
+	}
+	return false
 }
 
 // TombstoneActive returns true if deleted flag is set.

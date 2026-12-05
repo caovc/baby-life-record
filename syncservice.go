@@ -1,19 +1,23 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/babylife/record/internal/cloudbackup"
+	"github.com/babylife/record/internal/syncdelta"
 	"github.com/babylife/record/internal/syncflow"
 	"github.com/babylife/record/internal/syncmerge"
 )
 
-// SyncNow pulls all device shards, merges into local state, then pushes this device's shard.
-// localStateJSON is an optional in-memory draft used when SQLite has no app_state yet (e.g. iOS
-// reinstall or a session that never Bootstrap'd). Also keeps writing backup.blr.enc.
+// SyncNow pulls other devices' delta logs, merges them, then uploads only this
+// device's changes. localStateJSON is an in-memory draft used when SQLite has no
+// app_state yet. It does not rewrite sync/{device}.blr.enc or backup.blr.enc.
 func (s *StorageService) SyncNow(localStateJSON string) (CloudResult, error) {
 	if err := s.ensure(); err != nil {
 		return CloudResult{OK: false, Message: syncflow.UserFacingErr("初始化存储失败：", err)}, nil
@@ -34,53 +38,20 @@ func (s *StorageService) SyncNow(localStateJSON string) (CloudResult, error) {
 	if err != nil {
 		return CloudResult{OK: false, Message: syncflow.UserFacingErr("读取本地失败：", err)}, nil
 	}
+	cur, err := syncdelta.LoadCursor(s.dataDir)
+	if err != nil {
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("读取同步进度失败：", err)}, nil
+	}
 
+	before := contentFingerprint(doc)
 	cli := cloudbackup.NewClient(cfg.URL, cfg.Username, cfg.AppPassword)
-
-	names, err := cloudbackup.ListShards(cli, cfg.RemoteDir)
+	merged, cur, stats, err := syncdelta.Exchange(cli, cfg.RemoteDir, cfg.BackupPassword, doc, cur)
 	if err != nil {
 		return CloudResult{OK: false, Message: syncflow.UserFacingErr("", err)}, nil
 	}
 
-	var shards []syncmerge.Shard
-	if len(names) == 0 {
-		// Try one-time import from legacy backup.blr.enc
-		if plain, ierr := cloudbackup.ImportLegacyBackupIfNeeded(cli, cfg.RemoteDir, cfg.BackupPassword); ierr == nil {
-			if legacyDoc, perr := syncmerge.ParseDoc(string(plain)); perr == nil {
-				shards = append(shards, legacyDoc.ToShard())
-			}
-		}
-	} else {
-		for _, name := range names {
-			blob, gerr := cloudbackup.GetShard(cli, cfg.RemoteDir, name)
-			if gerr != nil {
-				return CloudResult{OK: false, Message: syncflow.UserFacingErr("下载云端分片失败：", gerr)}, nil
-			}
-			plain, derr := cloudbackup.DecryptShard(blob, cfg.BackupPassword)
-			if derr != nil {
-				return CloudResult{OK: false, Message: "解密失败，请确认备份加密口令是否正确"}, nil
-			}
-			var sh syncmerge.Shard
-			if err := json.Unmarshal(plain, &sh); err != nil {
-				// maybe full doc
-				if d2, e2 := syncmerge.ParseDoc(string(plain)); e2 == nil {
-					sh = d2.ToShard()
-				} else {
-					return CloudResult{OK: false, Message: "云端分片格式无效，请检查备份口令或重新备份"}, nil
-				}
-			}
-			shards = append(shards, sh)
-		}
-	}
-
-	if !syncflow.DocHasContent(doc) && len(shards) == 0 {
-		return CloudResult{OK: false, Message: "本地和云端都没有可同步的档案，请先建档或检查坚果云目录与口令"}, nil
-	}
-
-	merged := syncmerge.MergeShards(doc, shards)
 	merged.DeviceID = doc.DeviceID
 	merged.CaregiverName = doc.CaregiverName
-	merged.CurrentBabyID = doc.CurrentBabyID
 	merged.TlDay = doc.TlDay
 	merged.TlFilter = doc.TlFilter
 	merged.StatView = doc.StatView
@@ -89,50 +60,96 @@ func (s *StorageService) SyncNow(localStateJSON string) (CloudResult, error) {
 	if merged.Sync == nil {
 		merged.Sync = map[string]any{}
 	}
-	merged.Sync["lastSyncAt"] = time.Now().Format(time.RFC3339)
-	merged.Sync["lastSyncResult"] = "ok"
 	if doc.Sync != nil {
 		if v, ok := doc.Sync["autoSync"]; ok {
 			merged.Sync["autoSync"] = v
 		}
 	}
+	merged.CurrentBabyID = doc.CurrentBabyID
+	syncmerge.EnsureCurrentBaby(merged)
 
-	outJSON, err := merged.ToJSON()
-	if err != nil {
-		return CloudResult{OK: false, Message: "合并结果无效"}, nil
-	}
-	if err := s.store.SaveState(outJSON); err != nil {
-		return CloudResult{OK: false, Message: syncflow.UserFacingErr("写入合并结果失败：", err)}, nil
+	after := contentFingerprint(merged)
+	moved := stats.PushedRevs > 0 || stats.PulledRevs > 0
+	changed := before != after
+	// Tombstones still have to be written. Only a genuinely empty pair of sides
+	// keeps the old "nothing to sync" failure.
+	if !changed && !moved && !syncflow.DocHasContent(merged) {
+		_ = syncdelta.SaveCursor(s.dataDir, cur)
+		return CloudResult{OK: false, Message: "本地和云端都没有可同步的档案，请先建档或检查坚果云目录与口令"}, nil
 	}
 
-	// Push this device shard
-	shard := merged.ToShard()
-	shard.DeviceID = merged.DeviceID
-	shardBytes, _ := json.Marshal(shard)
-	enc, err := cloudbackup.EncryptShard(shardBytes, cfg.BackupPassword)
-	if err != nil {
-		return CloudResult{OK: false, Message: "加密分片失败"}, nil
+	var outJSON string
+	if changed || moved {
+		merged.Sync["lastSyncAt"] = time.Now().Format(time.RFC3339)
+		merged.Sync["lastSyncResult"] = "ok"
+		outJSON, err = merged.ToJSON()
+		if err != nil {
+			return CloudResult{OK: false, Message: syncflow.UserFacingErr("合并结果无效：", err)}, nil
+		}
+		if err := s.store.SaveState(outJSON); err != nil {
+			return CloudResult{OK: false, Message: syncflow.UserFacingErr("写入合并结果失败：", err)}, nil
+		}
 	}
-	if err := cloudbackup.PutShard(cli, cfg.RemoteDir, merged.DeviceID, enc); err != nil {
-		return CloudResult{OK: false, Message: syncflow.UserFacingErr("上传本机分片失败：", err), StateJSON: outJSON}, nil
+	if err := syncdelta.SaveCursor(s.dataDir, cur); err != nil {
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("保存同步进度失败：", err), StateJSON: outJSON}, nil
 	}
-	// Also refresh full backup snapshot
-	fullEnc, _ := cloudbackup.Encrypt([]byte(outJSON), cfg.BackupPassword)
-	_ = cli.Put(cfg.RemoteDir, cloudbackup.BackupFileName, fullEnc)
 
-	up, down, awarn := s.syncAvatarsWith(cli, cfg.RemoteDir, cfg.BackupPassword, outJSON)
-	msg := fmt.Sprintf("同步完成（合并 %d 个分片", len(shards))
-	if len(shards) == 0 {
-		msg = "同步完成（已上传本机分片"
+	avatarJSON := outJSON
+	if avatarJSON == "" {
+		avatarJSON, _ = merged.ToJSON()
 	}
-	if up+down > 0 {
-		msg += fmt.Sprintf("，头像↑%d↓%d", up, down)
+	up, upBytes, down, downBytes, awarn := s.syncAvatarsWith(cli, cfg.RemoteDir, cfg.BackupPassword, avatarJSON)
+	msg := syncStatusMessage(stats, up, upBytes, down, downBytes, awarn)
+	return CloudResult{OK: true, Message: msg, StateJSON: outJSON}, nil
+}
+
+func syncStatusMessage(st syncdelta.Stats, avatarUp, avatarUpBytes, avatarDown, avatarDownBytes int, warn string) string {
+	verb := "同步完成"
+	if st.PushedRevs == 0 && st.PulledRevs == 0 && avatarUp+avatarDown == 0 {
+		verb = "已是最新"
+	}
+	msg := fmt.Sprintf("%s（上传 %s，下载 %s", verb, syncdelta.FormatBytes(st.Uploaded), syncdelta.FormatBytes(st.Downloaded))
+	if avatarUp+avatarDown > 0 {
+		msg += fmt.Sprintf("，头像↑%d（%s）↓%d（%s）", avatarUp, syncdelta.FormatBytes(avatarUpBytes), avatarDown, syncdelta.FormatBytes(avatarDownBytes))
 	}
 	msg += "）"
-	if awarn != "" {
-		msg += "；头像：" + awarn
+	if warn != "" {
+		msg += "；头像：" + warn
 	}
-	return CloudResult{OK: true, Message: msg, StateJSON: outJSON}, nil
+	return msg
+}
+
+func contentFingerprint(d *syncmerge.Doc) string {
+	if d == nil {
+		return ""
+	}
+	babies := append([]map[string]any(nil), d.Babies...)
+	records := append([]map[string]any(nil), d.Records...)
+	sort.Slice(babies, func(i, j int) bool { return entityID(babies[i]) < entityID(babies[j]) })
+	sort.Slice(records, func(i, j int) bool { return entityID(records[i]) < entityID(records[j]) })
+	ignores := append([]string(nil), d.DuplicateIgnores...)
+	sort.Strings(ignores)
+	payload := map[string]any{
+		"current":  d.CurrentBabyID,
+		"babies":   babies,
+		"records":  records,
+		"babyData": d.BabyData,
+		"ignores":  ignores,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func entityID(m map[string]any) string {
+	if m == nil {
+		return ""
+	}
+	s, _ := m["id"].(string)
+	return s
 }
 
 // InviteInfo returns shareable text without secrets.

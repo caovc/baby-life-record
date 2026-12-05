@@ -13,13 +13,13 @@ import (
 )
 
 const (
-	magic      = "BLR1"
-	saltLen    = 16
-	nonceLen   = 12
-	keyLen     = 32
-	scryptN    = 32768
-	scryptR    = 8
-	scryptP    = 1
+	magic    = "BLR1"
+	saltLen  = 16
+	nonceLen = 12
+	keyLen   = 32
+	scryptN  = 32768
+	scryptR  = 8
+	scryptP  = 1
 )
 
 var ErrBadPassword = errors.New("备份口令不正确或文件已损坏")
@@ -92,7 +92,7 @@ func Decrypt(blob []byte, passphrase string) ([]byte, error) {
 	}
 	plain, err := gcm.Open(nil, nonce, ct, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w", ErrBadPassword)
+		return nil, fmt.Errorf("%w：%v", ErrBadPassword, err)
 	}
 	return plain, nil
 }

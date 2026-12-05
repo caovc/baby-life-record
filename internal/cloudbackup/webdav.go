@@ -59,24 +59,34 @@ func (c *Client) do(method, rawURL string, body io.Reader, contentType string) (
 }
 
 func mapHTTPError(resp *http.Response, body string) error {
+	snip := bodySnippet(body)
 	switch resp.StatusCode {
 	case 401, 403:
-		return fmt.Errorf("认证失败（%d）。请确认坚果云账号与「第三方应用密码」正确，不是登录密码", resp.StatusCode)
+		return fmt.Errorf("认证失败（%d）。请确认坚果云账号与「第三方应用密码」正确，不是登录密码%s", resp.StatusCode, snip)
 	case 404:
-		return fmt.Errorf("云端文件不存在（404）。请先备份，或检查目录名")
+		return fmt.Errorf("云端文件不存在（404）。请先备份，或检查目录名%s", snip)
 	case 507:
-		return fmt.Errorf("云盘空间不足（507）。坚果云免费额度有限，请清理空间后重试")
+		return fmt.Errorf("云盘空间不足（507）。坚果云免费额度有限，请清理空间后重试%s", snip)
 	case 413:
-		return fmt.Errorf("上传文件过大（413）")
+		return fmt.Errorf("上传文件过大（413）%s", snip)
 	default:
-		if body == "" {
+		if snip == "" {
 			return fmt.Errorf("WebDAV 错误 HTTP %d", resp.StatusCode)
 		}
-		if len(body) > 200 {
-			body = body[:200] + "…"
-		}
-		return fmt.Errorf("WebDAV 错误 HTTP %d: %s", resp.StatusCode, body)
+		return fmt.Errorf("WebDAV 错误 HTTP %d%s", resp.StatusCode, snip)
 	}
+}
+
+func bodySnippet(body string) string {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return ""
+	}
+	r := []rune(body)
+	if len(r) > 200 {
+		body = string(r[:200]) + "…"
+	}
+	return "：" + body
 }
 
 func (c *Client) EnsureDir(remoteDir string) error {
