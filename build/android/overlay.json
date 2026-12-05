@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "/workspace/baby-life-record/main_android.gen.go": "/workspace/baby-life-record/build/android/gen/main_android.gen.go"
+  }
+}

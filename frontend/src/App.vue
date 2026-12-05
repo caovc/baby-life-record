@@ -1,0 +1,106 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { Modal } from '@antdv-next/mobile'
+import { TabIcons, iconNode } from './lib/icons'
+import HomePage from './pages/HomePage.vue'
+import TimelinePage from './pages/TimelinePage.vue'
+import MePage from './pages/MePage.vue'
+import SetupPage from './pages/SetupPage.vue'
+import RecordSheet from './components/RecordSheet.vue'
+import QuickFloat from './components/QuickFloat.vue'
+import CatchupPage from './pages/CatchupPage.vue'
+import {
+  initStorage, storageReady, storageError, needsSetup, clearAll, syncNow, state,
+} from './lib/store'
+import { catchupOpen } from './lib/catchup'
+
+const StatsPage = defineAsyncComponent(() => import('./pages/StatsPage.vue'))
+const GrowthPage = defineAsyncComponent(() => import('./pages/GrowthPage.vue'))
+
+const tab = ref('home')
+
+const tabItems = computed(() => [
+  { key: 'home', title: '首页', icon: iconNode(TabIcons.home, 20) },
+  { key: 'timeline', title: '时间线', icon: iconNode(TabIcons.timeline, 20) },
+  { key: 'stats', title: '统计', icon: iconNode(TabIcons.stats, 20) },
+  { key: 'growth', title: '成长', icon: iconNode(TabIcons.growth, 20) },
+  { key: 'me', title: '我的', icon: iconNode(TabIcons.me, 20) },
+])
+
+function onGoto(page: string) {
+  tab.value = page
+}
+
+async function onClearCorrupt() {
+  const ok = await Modal.confirmAsync({
+    title: '清空全部数据？',
+    content: '损坏的数据库会被清空，然后需要重新填写宝宝信息。此操作不可撤销。',
+    okText: '清空并重新建档',
+    cancelText: '取消',
+    okType: 'danger',
+  })
+  if (ok) await clearAll()
+}
+
+onMounted(() => {
+  void initStorage()
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.sync?.autoSync) void syncNow(true)
+  })
+})
+
+const themeConfig = {
+  token: {
+    colorPrimary: '#4CAF7D',
+    colorSuccess: '#61AB83',
+    colorWarning: '#F58323',
+    colorBorder: '#E4EEE7',
+    colorBgLayout: '#F2F9F4',
+    colorText: '#1F2E26',
+    colorTextSecondary: '#7D8F85',
+    borderRadius: 14,
+  },
+}
+</script>
+
+<template>
+  <am-config-provider :theme="themeConfig">
+    <div class="app-shell">
+      <am-notice-bar v-if="storageError" color="error" wrap :closeable="false">
+        {{ storageError }}
+      </am-notice-bar>
+
+      <div v-if="!storageReady" class="boot-mask">正在打开本地记录…</div>
+
+      <div v-else-if="storageError && needsSetup === false && !storageError.includes('正在')" class="boot-mask">
+        <am-button color="danger" @click="onClearCorrupt">清空全部数据并重新建档</am-button>
+      </div>
+
+      <SetupPage v-else-if="needsSetup" />
+
+      <template v-else>
+        <main class="app-main" :class="{ 'app-main-fab': tab === 'home' || tab === 'timeline' }">
+          <HomePage v-if="tab === 'home'" @goto="onGoto" />
+          <TimelinePage v-else-if="tab === 'timeline'" />
+          <StatsPage v-else-if="tab === 'stats'" />
+          <GrowthPage v-else-if="tab === 'growth'" />
+          <MePage v-else />
+        </main>
+
+        <div v-show="!catchupOpen" class="tabbar-wrap">
+          <am-tab-bar
+            v-model:active-key="tab"
+            :items="tabItems"
+            fixed
+            :placeholder="false"
+            :safe-area="false"
+          />
+        </div>
+
+        <RecordSheet />
+        <QuickFloat :visible="!catchupOpen && (tab === 'home' || tab === 'timeline')" />
+        <CatchupPage v-if="catchupOpen" />
+      </template>
+    </div>
+  </am-config-provider>
+</template>

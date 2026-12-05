@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=宝宝生活记录
+Comment=宝宝生活记录 薄荷庭院
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/baby-life-record %u
+Terminal=false
+Type=Application
+Icon=baby-life-record
+Categories=Utility;
+StartupWMClass=baby-life-record
+
+ 

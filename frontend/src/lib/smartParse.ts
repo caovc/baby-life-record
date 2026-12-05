@@ -1,0 +1,310 @@
+/** Local rule/dictionary parser for Chinese caregiving notes. No network, no LLM. */
+
+export interface SmartDraft {
+  type: string
+  date: string
+  time: string
+  fields: Record<string, any>
+  note: string
+  inferred: string[]
+  source: string
+}
+
+const TYPE_KEYS: { typ: string; keys: string[] }[] = [
+  { typ: 'feed', keys: ['喂奶', '喂了奶', '喝奶', '吃奶', '亲喂', '瓶喂', '奶粉', '配方奶', '母乳瓶喂', '母乳和奶粉'] },
+  { typ: 'poop', keys: ['便便', '拉粑粑', '拉臭臭', '臭臭', '大便', '拉屎', '排便'] },
+  { typ: 'diaper', keys: ['换尿布', '尿布', '换尿不湿', '尿不湿', '尿尿', '湿了'] },
+  { typ: 'food', keys: ['辅食', '米糊', '米粉', '泥', '水果泥', '蔬菜泥', '吃了辅食'] },
+  { typ: 'temp', keys: ['体温', '发烧', '退烧', '测温'] },
+  { typ: 'medicine', keys: ['用药', '吃药', '喂药', '服药', '伊可新', '吃药了'] },
+  { typ: 'bath', keys: ['洗澡', '沐浴', '洗了澡'] },
+  { typ: 'pump', keys: ['吸奶', '吸乳', '泵奶', '挤奶'] },
+  { typ: 'sleep', keys: ['睡觉', '入睡', '睡着', '醒来', '起床', '睡了', '午睡'] },
+  { typ: 'spit', keys: ['吐奶', '吐了', '溢奶'] },
+  { typ: 'activity', keys: ['户外', '出门', '散步', '晒太阳', '遛弯'] },
+]
+
+const CN_DIGIT: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+
+function cnToInt(s: string): number | null {
+  s = s.replace(/两/g, '二')
+  if (s === '十') return 10
+  const rs = [...s]
+  if (rs[0] === '十') return rs.length === 1 ? 10 : (CN_DIGIT[rs[1]] != null ? 10 + CN_DIGIT[rs[1]] : null)
+  if (rs[1] === '十') {
+    const tens = CN_DIGIT[rs[0]]
+    if (tens == null) return null
+    if (rs.length === 2) return tens * 10
+    const d = CN_DIGIT[rs[2]]
+    return d == null ? null : tens * 10 + d
+  }
+  if (rs.length === 1 && CN_DIGIT[rs[0]] != null) return CN_DIGIT[rs[0]]
+  return null
+}
+
+function normalizeCNTime(s: string): string {
+  return s.replace(/([零〇一二两三四五六七八九十]{1,3})\s*([点时分])/g, (_m, num, unit) => {
+    const n = cnToInt(num)
+    return n == null ? _m : String(n) + unit
+  })
+}
+
+function pad(n: number) { return String(n).padStart(2, '0') }
+function fmtDate(y: number, m: number, d: number) { return `${y}-${pad(m)}-${pad(d)}` }
+function fmtHM(h: number, m: number) { return `${pad(h)}:${pad(m)}` }
+function addDays(iso: string, delta: number) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dt = new Date(y, m - 1, d + delta)
+  return fmtDate(dt.getFullYear(), dt.getMonth() + 1, dt.getDate())
+}
+function ymd(dt: Date) { return fmtDate(dt.getFullYear(), dt.getMonth() + 1, dt.getDate()) }
+function hm(dt: Date) { return fmtHM(dt.getHours(), dt.getMinutes()) }
+
+function detectType(s: string): { typ: string; key: string } | null {
+  let best = '', typ = ''
+  for (const row of TYPE_KEYS) {
+    for (const k of row.keys) {
+      if (s.includes(k) && k.length >= best.length) { best = k; typ = row.typ }
+    }
+  }
+  if (!typ && s.includes('母乳') && !s.includes('吐')) return { typ: 'feed', key: '母乳' }
+  if (!typ && /(?:体温)?.{0,4}\d{2}\.\d\s*(?:℃|°C|度)/.test(s)) return { typ: 'temp', key: '体温' }
+  return typ ? { typ, key: best } : null
+}
+
+function splitByTypeShift(s: string): string[] {
+  const parts: string[] = []
+  let start = 0
+  const re = /[，、,]/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(s))) {
+    const right = s.slice(m.index + 1).trim()
+    if (!right) continue
+    if (detectType(right) && (/\d{1,2}\s*[:：]/.test(right) || /[点时]/.test(right) || detectType(right))) {
+      const left = s.slice(start, m.index).trim()
+      if (left) parts.push(left)
+      start = m.index + 1
+    }
+  }
+  const tail = s.slice(start).trim()
+  if (tail) parts.push(tail)
+  return parts.length ? parts : [s]
+}
+
+function splitSegments(text: string): string[] {
+  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  const raw = text.split(/[\n]+|[。；;！!]+/)
+  const parts: string[] = []
+  for (const p of raw) {
+    const t = p.trim()
+    if (t) parts.push(...splitByTypeShift(t))
+  }
+  return parts.length ? parts : [text]
+}
+
+function parseDate(s: string, now: Date, defaultDate: string): { date: string; explicit: boolean } | null {
+  let m = s.match(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/)
+  if (m) return { date: fmtDate(+m[1], +m[2], +m[3]), explicit: true }
+  m = s.match(/(\d{1,2})月(\d{1,2})[日号]/)
+  if (m) return { date: fmtDate(now.getFullYear(), +m[1], +m[2]), explicit: true }
+  if (s.includes('今天') || s.includes('今日')) return { date: defaultDate, explicit: true }
+  if (s.includes('昨天') || s.includes('昨日')) return { date: addDays(ymd(now), -1), explicit: true }
+  if (s.includes('前天')) return { date: addDays(ymd(now), -2), explicit: true }
+  if (s.includes('大前天')) return { date: addDays(ymd(now), -3), explicit: true }
+  const w = s.match(/(?:星期|周|礼拜)([一二三四五六日天])/)
+  if (w) {
+    const map: Record<string, number> = { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 }
+    const want = map[w[1]]
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+      if (d.getDay() === want) return { date: ymd(d), explicit: true }
+    }
+  }
+  return null
+}
+
+function applyPeriod(h: number, period: string): number {
+  if (period === '凌晨' || period === '早上' || period === '早晨' || period === '上午') return h === 12 ? 0 : h
+  if (period === '中午') return h < 12 ? 12 : h
+  if (period === '下午' || period === '傍晚' || period === '晚上' || period === '夜里' || period === '夜间') return h < 12 ? h + 12 : h
+  return h
+}
+
+function parseTime(s: string, now: Date): { time: string; explicit: boolean } | null {
+  s = normalizeCNTime(s)
+  if (s.includes('刚才') || s.includes('刚刚') || s.includes('现在')) return { time: hm(now), explicit: true }
+  const m = s.match(/(?:(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间))?\s*(\d{1,2})\s*[:：点时](\s*半|(\d{1,2})\s*分?)?/)
+  if (m && m[2]) {
+    let h = +m[2]
+    let min = 0
+    if (m[0].includes('半')) min = 30
+    else if (m[4]) min = +m[4]
+    h = applyPeriod(h, m[1] || '')
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) return { time: fmtHM(h, min), explicit: true }
+  }
+  const c = s.match(/(\d{1,2})\s*[:：]\s*(\d{2})/)
+  if (c) {
+    const h = +c[1], min = +c[2]
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) return { time: fmtHM(h, min), explicit: true }
+  }
+  return null
+}
+
+function firstNum(re: RegExp, s: string): number | null {
+  const m = s.match(re)
+  if (!m) return null
+  const n = Number(m[1])
+  return Number.isFinite(n) ? n : null
+}
+
+function fill(d: SmartDraft, seg: string) {
+  if (d.type === 'feed') {
+    let mode = '瓶喂'
+    if (seg.includes('母乳瓶喂')) { mode = '瓶喂'; d.note = [d.note, '母乳瓶喂'].filter(Boolean).join(' ') }
+    else if (seg.includes('母乳和奶粉')) { mode = '瓶喂'; d.note = [d.note, '母乳和奶粉'].filter(Boolean).join(' ') }
+    else if (seg.includes('亲喂') || (seg.includes('母乳') && !seg.includes('瓶') && !seg.includes('奶粉'))) mode = '亲喂'
+    else if (seg.includes('奶粉') || seg.includes('配方奶') || seg.includes('瓶喂')) mode = '瓶喂'
+    d.fields.mode = mode
+    if (mode === '亲喂') {
+      const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
+      if (n != null) d.fields.minutes = n
+      if (seg.includes('左侧') || seg.includes('左边')) d.fields.side = '左侧'
+      else if (seg.includes('右侧') || seg.includes('右边')) d.fields.side = '右侧'
+      else if (seg.includes('双侧') || seg.includes('两边')) d.fields.side = '双侧'
+    } else {
+      const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:ml|ML|毫升)/, seg)
+      if (n != null) d.fields.ml = n
+      else {
+        const m = firstNum(/喂了?\s*(\d+(?:\.\d+)?)/, seg)
+        if (m != null) { d.fields.ml = m; d.inferred.push('奶量') }
+      }
+    }
+  } else if (d.type === 'poop') {
+    if (seg.includes('黄绿') || (seg.includes('绿') && !seg.includes('黄绿'))) d.fields.color = seg.includes('黄绿') ? '绿' : (seg.includes('绿') ? '绿' : undefined)
+    if (seg.includes('黄绿')) d.fields.color = '绿'
+    else if (seg.includes('绿')) d.fields.color = '绿'
+    else if (seg.includes('棕') || seg.includes('褐')) d.fields.color = '棕'
+    else if (seg.includes('金黄') || seg.includes('黄色') || seg.includes('黄')) d.fields.color = '黄'
+    else if (seg.includes('黑')) d.fields.color = '黑'
+    else if (seg.includes('红')) d.fields.color = '红'
+    else if (seg.includes('白色') || seg.includes('发白') || seg.includes('偏白')) d.fields.color = '白'
+    if (seg.includes('稀')) d.fields.texture = '稀水'
+    else if (seg.includes('糊')) d.fields.texture = '糊状'
+    else if (seg.includes('软')) d.fields.texture = '软'
+    else if (seg.includes('硬') || seg.includes('干')) d.fields.texture = '硬'
+    if (seg.includes('量少') || seg.includes('一点')) d.fields.amount = '少'
+    else if (seg.includes('量多') || seg.includes('拉的多') || seg.includes('拉得多')) d.fields.amount = '多'
+    else if (seg.includes('适中')) d.fields.amount = '中'
+  } else if (d.type === 'diaper') {
+    if (seg.includes('尿+便') || seg.includes('混合') || seg.includes('又尿又便')) d.fields.kind = '尿+便'
+    else if (seg.includes('便便') || seg.includes('大便') || seg.includes('脏')) d.fields.kind = '便'
+    else {
+      d.fields.kind = '尿'
+      if (!seg.includes('湿') && !seg.includes('尿')) d.inferred.push('尿布类型')
+    }
+  } else if (d.type === 'food') {
+    const g = firstNum(/(\d+(?:\.\d+)?)\s*(?:g|克)/, seg)
+    if (g != null) d.fields.grams = g
+    let name = seg.replace(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/g, '')
+      .replace(/(\d{1,2})月(\d{1,2})[日号]/g, '')
+      .replace(/\d{1,2}\s*[:：点时]\d{0,2}分?/g, '')
+      .replace(/辅食|吃了|喂了|了|今天|昨天|前天|上午|下午|晚上|中午|早上/g, '')
+      .replace(/(\d+(?:\.\d+)?)\s*(?:g|克)/g, '')
+      .trim()
+    if (name && [...name].length <= 16) d.fields.food = name
+  } else if (d.type === 'temp') {
+    const m = seg.match(/(?:体温|烧到|烧了)?\s*(\d{2}\.\d)\s*(?:℃|°C|度)?/) || seg.match(/(\d{2}(?:\.\d)?)\s*(?:℃|°C|度)/)
+    if (m) {
+      const n = Number(m[1])
+      if (n >= 34 && n <= 43) d.fields.celsius = n
+    }
+  } else if (d.type === 'medicine') {
+    const names = ['伊可新', '布洛芬', '对乙酰氨基酚', '美林', '泰诺']
+    d.fields.name = names.find(n => seg.includes(n))
+    if (!d.fields.name) {
+      const name = seg.replace(/用药|吃药|喂药|服药|了|昨天|今天|晚上|上午|下午|点|给了/g, '').replace(/\d+/g, '').trim()
+      if (name && [...name].length <= 16) d.fields.name = name
+    }
+    const dose = seg.match(/(\d+(?:\.\d+)?)\s*(?:ml|毫升|滴|袋|粒|颗)/)
+    if (dose) d.fields.dose = dose[0]
+  } else if (d.type === 'bath') {
+    const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
+    if (n != null) d.fields.minutes = n
+  } else if (d.type === 'pump') {
+    if (seg.includes('双侧') || seg.includes('两边')) d.fields.side = '双侧'
+    else if (seg.includes('左侧') || seg.includes('左边')) d.fields.side = '左侧'
+    else if (seg.includes('右侧') || seg.includes('右边')) d.fields.side = '右侧'
+    const ml = firstNum(/(\d+(?:\.\d+)?)\s*(?:ml|ML|毫升)/, seg)
+    if (ml != null) d.fields.ml = ml
+    const min = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
+    if (min != null) d.fields.minutes = min
+  } else if (d.type === 'sleep') {
+    d.fields.action = (seg.includes('醒来') || seg.includes('起床')) ? 'end' : 'start'
+    const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
+    if (n != null) d.fields.minutes = n
+  } else if (d.type === 'spit') {
+    if (seg.includes('很多') || seg.includes('量大')) d.fields.amount = '多'
+    else if (seg.includes('一点') || seg.includes('少量')) d.fields.amount = '少'
+  } else if (d.type === 'activity') {
+    d.fields.scene = seg.includes('散步') ? '散步' : seg.includes('晒太阳') ? '晒太阳' : '户外'
+    const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
+    if (n != null) d.fields.minutes = n
+  }
+}
+
+export function parseSmartText(text: string, now = new Date(), defaultDate = ''): SmartDraft[] {
+  text = text.trim()
+  if (!text) return []
+  const today = ymd(now)
+  if (!defaultDate) defaultDate = today
+  const out: SmartDraft[] = []
+  let carryDate = ''
+  let carryInf = true
+  for (const seg0 of splitSegments(text)) {
+    const seg = seg0.trim()
+    if (!seg) continue
+    const det = detectType(seg)
+    if (!det) continue
+    const d: SmartDraft = { type: det.typ, date: '', time: '', fields: {}, note: '', inferred: [], source: seg }
+    const pd = parseDate(seg, now, defaultDate)
+    if (pd) d.date = pd.date
+    else if (carryDate) { d.date = carryDate; if (carryInf) d.inferred.push('日期') }
+    else { d.date = defaultDate; d.inferred.push('日期') }
+    const pt = parseTime(seg, now)
+    if (pt) d.time = pt.time
+    else { d.time = hm(now); d.inferred.push('时间') }
+    fill(d, seg)
+    carryDate = d.date
+    carryInf = d.inferred.includes('日期')
+    out.push(d)
+  }
+  return out
+}
+
+export const TYPE_LABELS: Record<string, string> = {
+  feed: '喂奶', sleep: '睡眠', diaper: '换尿布', food: '辅食', diary: '日记',
+  growth: '身高体重', vaccine: '疫苗', poop: '便便', spit: '吐奶', temp: '体温',
+  medicine: '用药', bath: '洗澡', pump: '吸奶', activity: '活动',
+}
+
+export function draftSummary(d: SmartDraft): string {
+  const lab = TYPE_LABELS[d.type] || d.type
+  const bits: string[] = [lab]
+  const f = d.fields
+  if (f.mode) bits.push(f.mode)
+  if (f.ml != null) bits.push(f.ml + ' ml')
+  if (f.minutes != null) bits.push(f.minutes + ' 分钟')
+  if (f.celsius != null) bits.push(f.celsius + '℃')
+  if (f.color) bits.push(f.color)
+  if (f.texture) bits.push(f.texture)
+  if (f.amount) bits.push(String(f.amount))
+  if (f.kind) bits.push(f.kind)
+  if (f.food) bits.push(String(f.food))
+  if (f.grams != null) bits.push(f.grams + ' g')
+  if (f.name) bits.push(String(f.name))
+  if (f.dose) bits.push(String(f.dose))
+  if (f.side) bits.push(String(f.side))
+  if (f.scene) bits.push(String(f.scene))
+  if (d.note) bits.push(d.note)
+  return bits.join(' ')
+}

@@ -1,0 +1,428 @@
+:root {
+  --primary: #4CAF7D;
+  --primary-dark: #3E9E6F;
+  --bg: #F2F9F4;
+  --text: #1F2E26;
+  --text-2: #7D8F85;
+  --line: #E4EEE7;
+  --sat: 0px;
+  --sab: 0px;
+  --sal: 0px;
+  --sar: 0px;
+}
+
+html, body, #app {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+}
+
+.app-shell {
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  background: var(--bg);
+  padding-top: max(env(safe-area-inset-top, 0px), var(--sat, 0px));
+  padding-left: max(env(safe-area-inset-left, 0px), var(--sal, 0px));
+  padding-right: max(env(safe-area-inset-right, 0px), var(--sar, 0px));
+}
+
+.app-main {
+  padding: 12px 12px calc(108px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+}
+.app-main-fab {
+  padding-bottom: calc(132px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+}
+
+.tabbar-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--sab, 0px));
+  background: #fff;
+  border-top: 1px solid var(--line);
+}
+.tabbar-wrap > * { width: 100%; max-width: 480px; }
+
+.page { display: flex; flex-direction: column; gap: 12px; }
+
+.setup-page { padding: 8px 16px 32px; }
+.setup-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 16px 8px 20px; }
+.setup-title { font-size: 20px; font-weight: 700; margin: 8px 0 0; color: var(--text); }
+.setup-desc { font-size: 13px; color: var(--text-2); line-height: 1.6; margin: 0; }
+
+.home-head { display: flex; align-items: center; gap: 12px; }
+.home-head-text { flex: 1; min-width: 0; }
+.home-name { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+
+.muted { font-size: 13px; color: var(--text-2); line-height: 1.55; }
+.muted code { font-size: 11px; background: #E8F2EC; padding: 1px 5px; border-radius: 4px; }
+
+.day-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.day-title {
+  font-weight: 650;
+  font-size: 15px;
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 4px 2px;
+  color: inherit;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  line-height: 1.3;
+}
+.day-title-text { min-width: 0; overflow-wrap: anywhere; }
+.day-cal-ico { flex-shrink: 0; font-size: 14px; color: var(--text-2); }
+
+.qi {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+/* Quick-action buttons: icon stacked above label */
+.page .am-grid .am-button {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  padding: 10px 4px;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.chart-svg { width: 100%; overflow: hidden; }
+.boot-mask { padding: 48px 16px; text-align: center; color: var(--text-2); font-size: 14px; }
+
+.sheet-body { padding: 16px 16px calc(16px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px))); max-height: 78vh; overflow-y: auto; }
+.sheet-title { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+
+.mono-ico, .am-tab-bar .anticon { font-size: 20px; }
+
+/* Let ConfigProvider tokens drive component chrome; only typography leftovers here. */
+
+
+/* Multi-size screens: never horizontal-scroll; cap content width on large/tablet. */
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html, body, #app {
+  overflow-x: hidden;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+*, *::before, *::after { box-sizing: inherit; }
+
+.chart-svg svg { width: 100%; height: auto; display: block; }
+
+.home-name { min-width: 0; flex-wrap: wrap; }
+.day-title { min-width: 0; white-space: normal; }
+
+/* Tab bar stays within the content column and can shrink labels on narrow phones. */
+.tabbar-wrap .am-tab-bar,
+.tabbar-wrap .am-tab-bar-item {
+  min-width: 0;
+}
+.tabbar-wrap .am-tab-bar-item {
+  flex: 1 1 0;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+/* Narrow phones (320–359 CSS px): tighten padding, allow 2-line quick actions. */
+@media (max-width: 359px) {
+  .app-main { padding-left: 8px; padding-right: 8px; }
+  .setup-page { padding-left: 10px; padding-right: 10px; }
+  .setup-title { font-size: 18px; }
+  .page .am-grid .am-button { font-size: 11px; padding: 8px 2px; }
+  .qi { width: 32px; height: 32px; }
+}
+
+/* Comfortable phones already work; slightly roomier type on wide phones is optional. */
+@media (min-width: 430px) {
+  .home-name { font-size: 18px; }
+}
+
+/* Landscape: keep the same column, don't blow the tab bar. */
+@media (orientation: landscape) {
+  .app-main {
+    padding-bottom: calc(72px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+  }
+  .sheet-body { max-height: 70vh; }
+}
+
+/* Large-font users: let text wrap instead of overflowing buttons / bars. */
+.page .am-button,
+.tabbar-wrap .am-tab-bar-item {
+  white-space: normal;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+.setup-page .am-nav-bar-back,
+.setup-page .am-nav-bar-left { visibility: hidden; pointer-events: none; width: 0; overflow: hidden; }
+
+
+/* Catch-up workbench: full-screen overlay above the tab bar */
+.catchup-page {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  max-width: 480px;
+  margin: 0 auto;
+  background: var(--bg, #F2F9F4);
+  display: flex;
+  flex-direction: column;
+  padding-top: max(env(safe-area-inset-top, 0px), var(--sat, 0px));
+  overflow: hidden;
+}
+.catchup-bar {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  flex-shrink: 0;
+}
+.catchup-bar-title { flex: 1; text-align: center; font-weight: 700; font-size: 16px; }
+.catchup-bar-spacer { width: 44px; flex-shrink: 0; }
+.catchup-pick, .catchup-work {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 12px 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.catchup-lead { color: var(--text-2, #7D8F85); font-size: 13px; line-height: 1.5; margin: 4px 0 12px; }
+.catchup-date-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 0 12px;
+}
+.catchup-date-label { font-size: 12px; line-height: 1.3; color: var(--text-2, #7D8F85); }
+.catchup-date-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.catchup-date-value {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.catchup-date-btn { flex-shrink: 0; align-self: center; }
+.catchup-section-title { font-weight: 650; margin: 16px 0 8px; font-size: 14px; }
+.catchup-type-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; height: auto; padding: 8px 4px; font-size: 12px; }
+.catchup-footer {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+  padding: 12px 0 calc(12px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+  background: var(--bg, #F2F9F4);
+}
+.timeline-virt { min-height: 0; }
+.record-virt-list { width: 100%; }
+
+
+/* Type-action grids: line icons, no solid color plates, 3 columns on phones. */
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.action-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 76px;
+  min-width: 0;
+  padding: 10px 6px;
+  margin: 0;
+  appearance: none;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.action-cell:active { background: #EAF5EE; }
+.action-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: none;
+  line-height: 1;
+}
+.action-label {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  line-height: 1.25;
+}
+/* 4-character labels such as 身高体重 wrap 2+2 rather than overflow. */
+.action-label:lang(zh) { line-height: 1.3; }
+.action-cell-wide {
+  margin-top: 8px;
+  flex-direction: row;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 12px;
+  justify-content: center;
+}
+
+/* List typography: don't clip dates mid-token; extras can wrap. */
+.page .am-list-item-content,
+.page .am-list-item-title,
+.page .am-list-item-description {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.page .am-list-item-description { word-break: keep-all; line-height: 1.45; }
+.page .am-list-item-extra {
+  max-width: 42%;
+  flex-shrink: 0;
+  white-space: normal;
+  text-align: right;
+}
+.vax-item .am-list-item-description { word-break: keep-all; }
+
+@media (max-width: 359px) {
+  .action-cell { min-height: 70px; padding: 8px 4px; font-size: 11px; }
+  .day-title { font-size: 13px; }
+  .day-nav .am-button { padding-left: 6px; padding-right: 6px; }
+}
+
+@media (min-width: 420px) {
+  /* Home has 6 items (2×3) and 更多 has 9 (3×3); keep 3 columns so last rows stay even. */
+  .action-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+
+/* Title + trailing action: align the button with the main title line, not the whole stack. */
+.title-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.title-action-row .home-name,
+.title-action-row .title-action-title {
+  flex: 1;
+  min-width: 0;
+}
+.title-action-btn { flex-shrink: 0; align-self: center; }
+
+.home-head { align-items: center; }
+.home-head-text { display: flex; flex-direction: column; gap: 2px; justify-content: center; }
+
+/* Pair controls (timeline / stats day switcher): keep arrows, date and 补填 on one baseline. */
+.day-nav { align-items: center; }
+.day-nav > .am-button,
+.day-nav > button { flex-shrink: 0; align-self: center; }
+.day-title { align-self: center; }
+
+/* Card title + extra button on one visual line. */
+.page .am-card-header,
+.page .am-card-head,
+.page [class*="am-card-header"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.page .am-card-extra,
+.page [class*="am-card-extra"] {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* List: leading icon and trailing extra line up with the title, not mid-block. */
+.page .am-list-item { align-items: flex-start; }
+.page .am-list-item-prefix {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+}
+.page .am-list-item-extra {
+  align-self: flex-start;
+  padding-top: 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Popup / form headers: leave room for the close control and vertically center. */
+.sheet-title {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding-right: 28px;
+  line-height: 1.3;
+}
+
+/* Segmented / filter rows stay full width and centered. */
+.page .am-segmented,
+.page .am-selector { width: 100%; }
+
+/* Smart-record / import preview rows reuse the catchup date-main pattern. */
+.preview-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, #E4EEE7);
+}
+.preview-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.preview-row-title { flex: 1; min-width: 0; font-weight: 650; line-height: 1.3; }
+.preview-row-actions { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; }
