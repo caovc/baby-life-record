@@ -493,31 +493,32 @@ function typeCountText(counts: Record<string, number>) {
     <am-popup :open="manageOpen" placement="bottom" round closable @update:open="v => manageOpen = v">
       <div style="padding:16px 16px 24px">
         <div class="sheet-title">管理宝宝</div>
-        <am-list>
-          <am-list-item
-            v-for="b in babies"
-            :key="b.id"
-            :title="displayName(b)"
-            :description="(b.nickname ? '姓名 ' + b.name + ' ' : '') + b.birth + ' ' + b.gender"
-            clickable
-          >
-            <template #prefix>
+        <div class="baby-manage-list">
+          <div v-for="b in babies" :key="b.id" class="baby-manage-row">
+            <div class="baby-manage-main">
               <am-avatar
-                :size="36"
+                class="baby-manage-avatar"
+                :size="40"
                 :src="babyAvatarSrc(b) || undefined"
                 :style="{ background: b.avatarColor || '#4CAF7D', color: '#fff' }"
               >{{ displayInitial(b) }}</am-avatar>
-            </template>
-            <template #extra>
-              <am-space>
-                <am-tag v-if="b.id === currentBaby()?.id" color="success" fill="soft">当前</am-tag>
-                <am-button size="mini" fill="none" @click.stop="switchBaby(b.id)">切换</am-button>
-                <am-button size="mini" fill="none" @click.stop="openEdit(b); manageOpen=false">编辑</am-button>
-                <am-button size="mini" fill="none" color="danger" @click.stop="onDeleteBaby(b)">删除</am-button>
-              </am-space>
-            </template>
-          </am-list-item>
-        </am-list>
+              <div class="baby-manage-text">
+                <div class="baby-manage-name">{{ displayName(b) }}</div>
+                <div class="baby-manage-meta">
+                  <span v-if="b.nickname && b.name">姓名 {{ b.name }}</span>
+                  <span>{{ b.birth }}</span>
+                  <span>{{ b.gender }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="baby-manage-actions">
+              <am-tag v-if="b.id === currentBaby()?.id" color="success" fill="soft">当前</am-tag>
+              <am-button size="mini" fill="none" @click.stop="switchBaby(b.id)">切换</am-button>
+              <am-button size="mini" fill="none" @click.stop="openEdit(b); manageOpen=false">编辑</am-button>
+              <am-button size="mini" fill="none" color="danger" @click.stop="onDeleteBaby(b)">删除</am-button>
+            </div>
+          </div>
+        </div>
       </div>
     </am-popup>
 
@@ -570,3 +571,43 @@ function typeCountText(counts: Record<string, number>) {
     </am-popup>
 </div>
 </template>
+
+<style scoped>
+.baby-manage-list { margin-top: 4px; }
+.baby-manage-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line, #E4EEE7);
+}
+.baby-manage-row:last-child { border-bottom: none; }
+.baby-manage-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.baby-manage-avatar { flex: none; }
+.baby-manage-text { flex: 1; min-width: 0; }
+.baby-manage-name {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.baby-manage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--muted, #7D8F85);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.baby-manage-meta span { white-space: nowrap; }
+.baby-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 4px;
+  margin-top: 8px;
+}
+</style>
