@@ -1,16 +1,16 @@
 package com.wails.app;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.content.Intent;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
@@ -19,30 +19,77 @@ import androidx.core.content.ContextCompat;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * On-device speech (system SpeechRecognizer) and Chinese OCR (ML Kit).
+ * On-device speech (system SpeechRecognizer / RecognizerIntent UI) and Chinese OCR (ML Kit).
  * Parsing stays in the WebView; this bridge never uploads record text.
+ *
+ * Domestic OEM phones often lack a registered RecognitionService (so
+ * SpeechRecognizer.isRecognitionAvailable() is false) while still handling
+ * ACTION_RECOGNIZE_SPEECH via the system voice-input UI. We treat either path
+ * as speech=true and fall back to the UI when the in-app recognizer is absent.
  */
 public class BabySmartBridge {
     static final int MIC_PERMISSION_REQUEST = 7101;
+    static final int SPEECH_UI_REQUEST = 7102;
 
     private final MainActivity activity;
     private SpeechRecognizer recognizer;
     private boolean listening = false;
+    private boolean speechUiPending = false;
 
     public BabySmartBridge(MainActivity activity) {
         this.activity = activity;
+    }
+
+    /** True when a RecognitionService is registered (in-app SpeechRecognizer path). */
+    private boolean hasRecognitionService() {
+        try {
+            return SpeechRecognizer.isRecognitionAvailable(activity);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** True when some activity can handle the system voice-input intent. */
+    private boolean canHandleRecognizeSpeechIntent() {
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            PackageManager pm = activity.getPackageManager();
+            List<ResolveInfo> list;
+            if (Build.VERSION.SDK_INT >= 33) {
+                list = pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0));
+            } else {
+                list = pm.queryIntentActivities(intent, 0);
+            }
+            return list != null && !list.isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean speechUsable() {
+        return hasRecognitionService() || canHandleRecognizeSpeechIntent();
     }
 
     @JavascriptInterface
     public String capabilities() {
         JSONObject o = new JSONObject();
         try {
-            o.put("speech", SpeechRecognizer.isRecognitionAvailable(activity));
+            boolean service = hasRecognitionService();
+            boolean intentUi = canHandleRecognizeSpeechIntent();
+            o.put("speech", service || intentUi);
             o.put("ocr", true);
             o.put("offlineParse", true);
+            o.put("speechOnDevice", false);
+            o.put("platform", "android");
+            // How speech will be started: inapp | system_ui | none
+            if (service) o.put("speechMode", "inapp");
+            else if (intentUi) o.put("speechMode", "system_ui");
+            else o.put("speechMode", "none");
         } catch (Exception ignored) {}
         return o.toString();
     }
@@ -83,14 +130,23 @@ public class BabySmartBridge {
                 emit("denied", "", "没有麦克风权限。请在系统设置里允许，才能用语音记录。");
                 return o.toString();
             }
-            if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+            boolean service = hasRecognitionService();
+            boolean intentUi = canHandleRecognizeSpeechIntent();
+            if (!service && !intentUi) {
+                String msg = "未检测到可用的系统语音识别服务，也没有能处理语音输入的界面。"
+                        + "请到系统设置里启用语音识别 / 语音输入，或改用粘贴、截图。";
                 o.put("ok", false);
-                o.put("message", "这台手机没有可用的系统语音识别。请改用粘贴或截图。");
-                emit("error", "", "这台手机没有可用的系统语音识别。请改用粘贴或截图。");
+                o.put("message", msg);
+                emit("error", "", msg);
                 return o.toString();
             }
-            activity.runOnUiThread(this::startOnMain);
+            final boolean useInApp = service;
+            activity.runOnUiThread(() -> {
+                if (useInApp) startOnMain();
+                else startSystemUiOnMain();
+            });
             o.put("ok", true);
+            o.put("mode", useInApp ? "inapp" : "system_ui");
         } catch (Exception e) {
             try { o.put("ok", false); o.put("message", e.getMessage()); } catch (Exception ignored) {}
         }
@@ -135,10 +191,40 @@ public class BabySmartBridge {
         }
     }
 
+    /** Called from MainActivity.onActivityResult for SPEECH_UI_REQUEST. */
+    void onSpeechUiResult(int resultCode, Intent data) {
+        speechUiPending = false;
+        listening = false;
+        if (resultCode != android.app.Activity.RESULT_OK || data == null) {
+            emit("error", "", "已取消语音输入。可以说完后再试，或改用粘贴。");
+            return;
+        }
+        ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        String text = "";
+        if (results != null && !results.isEmpty() && results.get(0) != null) {
+            text = results.get(0).trim();
+        }
+        if (text.isEmpty()) {
+            emit("error", "", "没有听清，请再试一次或改用粘贴。");
+        } else {
+            emit("final", text, "");
+        }
+    }
+
     private void startOnMain() {
         stopOnMain();
         try {
+            // Prefer in-app recognizer when RecognitionService exists.
+            // If createSpeechRecognizer fails, fall through to system UI.
+            if (!hasRecognitionService()) {
+                startSystemUiOnMain();
+                return;
+            }
             recognizer = SpeechRecognizer.createSpeechRecognizer(activity);
+            if (recognizer == null) {
+                startSystemUiOnMain();
+                return;
+            }
             recognizer.setRecognitionListener(new RecognitionListener() {
                 @Override public void onReadyForSpeech(Bundle params) {}
                 @Override public void onBeginningOfSpeech() {}
@@ -147,6 +233,12 @@ public class BabySmartBridge {
                 @Override public void onEndOfSpeech() {}
                 @Override public void onError(int error) {
                     listening = false;
+                    // If in-app path fails hard and system UI is available, offer one fallback attempt.
+                    if (shouldFallbackToUi(error) && canHandleRecognizeSpeechIntent()) {
+                        emit("notice", "", "应用内语音识别不可用，正在打开系统语音输入界面。");
+                        startSystemUiOnMain();
+                        return;
+                    }
                     emit("error", "", speechError(error));
                 }
                 @Override public void onResults(Bundle results) {
@@ -160,27 +252,67 @@ public class BabySmartBridge {
                 }
                 @Override public void onEvent(int eventType, Bundle params) {}
             });
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.SIMPLIFIED_CHINESE.toString());
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            Intent intent = buildRecognizeIntent();
             listening = true;
             recognizer.startListening(intent);
         } catch (Exception e) {
             listening = false;
-            emit("error", "", "无法启动语音识别：" + (e.getMessage() != null ? e.getMessage() : "请改用粘贴"));
+            if (canHandleRecognizeSpeechIntent()) {
+                emit("notice", "", "应用内语音识别启动失败，正在打开系统语音输入界面。");
+                startSystemUiOnMain();
+            } else {
+                emit("error", "", "无法启动语音识别：" + (e.getMessage() != null ? e.getMessage() : "请改用粘贴"));
+            }
         }
     }
 
-    private void stopOnMain() {
-        listening = false;
+    private void startSystemUiOnMain() {
+        stopRecognizerOnly();
+        try {
+            Intent intent = buildRecognizeIntent();
+            // Some OEMs require EXTRA_PROMPT for the UI path.
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出要记录的内容");
+            speechUiPending = true;
+            listening = true;
+            activity.startActivityForResult(intent, SPEECH_UI_REQUEST);
+        } catch (Exception e) {
+            speechUiPending = false;
+            listening = false;
+            emit("error", "", "无法打开系统语音输入："
+                    + (e.getMessage() != null ? e.getMessage() : "请到系统设置启用语音识别，或改用粘贴"));
+        }
+    }
+
+    private Intent buildRecognizeIntent() {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.SIMPLIFIED_CHINESE.toString());
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        return intent;
+    }
+
+    private static boolean shouldFallbackToUi(int error) {
+        // Only fall back when the in-app recognizer itself looks broken.
+        // User/network issues (timeout, no match, network) keep their own messages.
+        // ERROR_CLIENT often fires on cancel/stop — do not treat as broken.
+        return error == SpeechRecognizer.ERROR_AUDIO
+                || error == SpeechRecognizer.ERROR_SERVER;
+    }
+
+    private void stopRecognizerOnly() {
         if (recognizer != null) {
             try { recognizer.stopListening(); } catch (Exception ignored) {}
             try { recognizer.cancel(); } catch (Exception ignored) {}
             try { recognizer.destroy(); } catch (Exception ignored) {}
             recognizer = null;
         }
+    }
+
+    private void stopOnMain() {
+        listening = false;
+        speechUiPending = false;
+        stopRecognizerOnly();
     }
 
     private void runOcr(Bitmap bmp) {
@@ -233,7 +365,8 @@ public class BabySmartBridge {
             case SpeechRecognizer.ERROR_NO_MATCH: return "没有听清，请再试一次或改用粘贴。";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "语音识别正忙，请稍后再试。";
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "没有听到说话，请再试一次。";
-            default: return "语音识别失败，请再试或改用粘贴。";
+            case SpeechRecognizer.ERROR_SERVER: return "系统语音服务暂时不可用，请稍后再试或改用粘贴。";
+            default: return "语音识别失败，请再试或改用粘贴。也可到系统设置里检查语音识别是否已启用。";
         }
     }
 
