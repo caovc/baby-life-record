@@ -28,3 +28,7 @@ build/android/local.properties
 webdav-settings.json
 _review/
 _bench/
+
+# Version UI screenshots are local only.
+/previews/
+/previews-*/
