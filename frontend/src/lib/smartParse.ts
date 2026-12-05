@@ -269,14 +269,100 @@ function parseTime(s: string, now: Date): { time: string; explicit: boolean } | 
   return null
 }
 
-function firstNum(re: RegExp, s: string): number | null {
-  const m = s.match(re)
-  if (!m) return null
-  const n = Number(m[1])
-  return Number.isFinite(n) ? n : null
+function cnAmount(token: string): number | null {
+  token = token.replace(/两/g, '二')
+  if (!token.includes('百')) return cnToInt(token)
+  const [head, tail] = token.split('百')
+  const hundreds = head === '' ? 1 : cnToInt(head)
+  if (hundreds == null || hundreds > 9) return null
+  if (!tail) return hundreds * 100
+  if (tail.startsWith('零')) {
+    const rest = cnToInt(tail.slice(1))
+    return rest == null ? null : hundreds * 100 + rest
+  }
+  // 一百五 is 150, not 105. A single trailing digit means tens.
+  if (tail.length === 1 && CN_DIGIT[tail] != null) return hundreds * 100 + CN_DIGIT[tail] * 10
+  const rest = cnToInt(tail)
+  return rest == null ? null : hundreds * 100 + rest
+}
+
+/** Dates and clock times are not amounts. "3点10分" is 15:10, not 10 minutes. */
+function withoutWhen(s: string): string {
+  const arr = s.split('')
+  for (const mark of findClocks(s)) {
+    for (let i = mark.index; i < mark.index + mark.len && i < arr.length; i++) arr[i] = ' '
+  }
+  return arr.join('')
+    .replace(/(20\d{2})[-/.年]\d{1,2}[-/.月]\d{1,2}日?/g, ' ')
+    .replace(/\d{1,2}月\d{1,2}[日号]/g, ' ')
+}
+
+type QtyKind = '' | 'ml' | 'min' | 'g' | 'dose' | 'c'
+
+interface QtyHit { n: number; unit: QtyKind; text: string }
+
+function unitKind(unit: string): QtyKind {
+  if (/^(?:ml|ML|mL|毫升)$/.test(unit)) return 'ml'
+  if (/^(?:分钟|分|小时)$/.test(unit)) return 'min'
+  if (/^(?:g|G|克)$/.test(unit)) return 'g'
+  if (/^(?:滴|袋|粒|颗|片)$/.test(unit)) return 'dose'
+  if (/^(?:℃|°C|度)$/.test(unit)) return 'c'
+  return ''
+}
+
+function qtyOk(kind: QtyKind, n: number): boolean {
+  if (kind === 'ml') return n > 0 && n <= 1000
+  if (kind === 'min') return n > 0 && n <= 24 * 60
+  if (kind === 'g') return n > 0 && n <= 2000
+  if (kind === 'dose') return n > 0 && n <= 100
+  if (kind === 'c') return n >= 34 && n <= 43
+  return false
+}
+
+/** Numbers left after the clock is removed. A missing unit still counts. */
+function scanQuantities(seg: string): QtyHit[] {
+  const src = withoutWhen(seg)
+  const hits: QtyHit[] = []
+  const digit = /(\d+(?:\.\d+)?)\s*(ml|ML|mL|毫升|分钟|小时|分|g|G|克|滴|袋|粒|颗|片|℃|°C|度)?/g
+  let m: RegExpExecArray | null
+  while ((m = digit.exec(src))) {
+    const after = src.slice(m.index + m[0].length).trimStart()
+    if (!m[2] && /^(?:次|个|下)/.test(after)) continue
+    let n = Number(m[1])
+    if (m[2] === '小时') n *= 60
+    const unit = unitKind(m[2] || '')
+    if (unit && !qtyOk(unit, n)) continue
+    if (!unit && !(qtyOk('ml', n) || qtyOk('min', n) || qtyOk('g', n) || qtyOk('c', n))) continue
+    hits.push({ n, unit, text: m[0].trim() })
+  }
+  const cn = /([零〇一二两三四五六七八九十百]{1,8})\s*(毫升|分钟|小时|分|克|滴|袋|粒|颗|片)?/g
+  let c: RegExpExecArray | null
+  while ((c = cn.exec(src))) {
+    if (/点/.test(src.slice(c.index, c.index + c[0].length + 1))) continue
+    const n0 = cnAmount(c[1])
+    if (n0 == null) continue
+    let n = n0
+    if (c[2] === '小时') n *= 60
+    const unit = unitKind(c[2] || '')
+    const strong = !!c[2] || c[1].includes('十') || c[1].includes('百')
+    if (!strong) continue
+    if (unit && !qtyOk(unit, n)) continue
+    if (!unit && !qtyOk('ml', n) && !qtyOk('min', n) && !qtyOk('g', n)) continue
+    hits.push({ n, unit, text: c[0].trim() })
+  }
+  return hits
+}
+
+function takeQty(hits: QtyHit[], kind: QtyKind): { n: number; inferred: boolean; text: string } | null {
+  const exact = hits.find(h => h.unit === kind && qtyOk(kind, h.n))
+  if (exact) return { n: exact.n, inferred: false, text: exact.text }
+  const bare = hits.find(h => h.unit === '' && qtyOk(kind, h.n))
+  if (bare) return { n: bare.n, inferred: true, text: bare.text }
+  return null
 }
 
 function fill(d: SmartDraft, seg: string) {
+  const hits = scanQuantities(seg)
   if (d.type === 'feed') {
     let mode = '瓶喂'
     if (seg.includes('母乳瓶喂')) { mode = '瓶喂'; d.note = [d.note, '母乳瓶喂'].filter(Boolean).join(' ') }
@@ -285,17 +371,19 @@ function fill(d: SmartDraft, seg: string) {
     else if (seg.includes('奶粉') || seg.includes('配方奶') || seg.includes('瓶喂')) mode = '瓶喂'
     d.fields.mode = mode
     if (mode === '亲喂') {
-      const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
-      if (n != null) d.fields.minutes = n
+      const n = takeQty(hits, 'min')
+      if (n) {
+        d.fields.minutes = n.n
+        if (n.inferred) d.inferred.push('时长')
+      }
       if (seg.includes('左侧') || seg.includes('左边')) d.fields.side = '左侧'
       else if (seg.includes('右侧') || seg.includes('右边')) d.fields.side = '右侧'
       else if (seg.includes('双侧') || seg.includes('两边')) d.fields.side = '双侧'
     } else {
-      const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:ml|ML|毫升)/, seg)
-      if (n != null) d.fields.ml = n
-      else {
-        const m = firstNum(/喂了?\s*(\d+(?:\.\d+)?)/, seg)
-        if (m != null) { d.fields.ml = m; d.inferred.push('奶量') }
+      const n = takeQty(hits, 'ml')
+      if (n) {
+        d.fields.ml = n.n
+        if (n.inferred) d.inferred.push('奶量')
       }
     }
   } else if (d.type === 'poop') {
@@ -322,52 +410,69 @@ function fill(d: SmartDraft, seg: string) {
       if (!seg.includes('湿') && !seg.includes('尿')) d.inferred.push('尿布类型')
     }
   } else if (d.type === 'food') {
-    const g = firstNum(/(\d+(?:\.\d+)?)\s*(?:g|克)/, seg)
-    if (g != null) d.fields.grams = g
-    let name = seg.replace(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/g, '')
-      .replace(/(\d{1,2})月(\d{1,2})[日号]/g, '')
-      .replace(/\d{1,2}\s*[:：点时]\d{0,2}分?/g, '')
-      .replace(/辅食|吃了|喂了|了|今天|昨天|前天|上午|下午|晚上|中午|早上/g, '')
-      .replace(/(\d+(?:\.\d+)?)\s*(?:g|克)/g, '')
+    const g = takeQty(hits, 'g')
+    if (g) {
+      d.fields.grams = g.n
+      if (g.inferred) d.inferred.push('克数')
+    }
+    let name = withoutWhen(seg)
+      .replace(/辅食|吃了|喂了|了|今天|昨天|前天|上午|下午|晚上|中午|早上|早晨|凌晨/g, '')
+      .replace(g?.text || '', '')
+      .replace(/[，,。\s]+/g, '')
       .trim()
     if (name && [...name].length <= 16) d.fields.food = name
   } else if (d.type === 'temp') {
-    const m = seg.match(/(?:体温|烧到|烧了)?\s*(\d{2}\.\d)\s*(?:℃|°C|度)?/) || seg.match(/(\d{2}(?:\.\d)?)\s*(?:℃|°C|度)/)
-    if (m) {
-      const n = Number(m[1])
-      if (n >= 34 && n <= 43) d.fields.celsius = n
-    }
+    const n = takeQty(hits, 'c')
+    if (n) d.fields.celsius = n.n
   } else if (d.type === 'medicine') {
     const names = ['伊可新', '布洛芬', '对乙酰氨基酚', '美林', '泰诺']
     d.fields.name = names.find(n => seg.includes(n))
+    const dose = hits.find(h => (h.unit === 'dose' || h.unit === 'ml') && qtyOk('dose', h.n))
+      || hits.find(h => h.unit === '' && qtyOk('dose', h.n))
+    if (dose) {
+      d.fields.dose = dose.unit ? dose.text : String(dose.n)
+      if (!dose.unit) d.inferred.push('剂量')
+    }
     if (!d.fields.name) {
-      const name = seg.replace(/用药|吃药|喂药|服药|了|昨天|今天|晚上|上午|下午|点|给了/g, '').replace(/\d+/g, '').trim()
+      const name = seg.replace(/用药|吃药|喂药|服药|了|昨天|今天|晚上|上午|下午|点|给了/g, '')
+        .replace(dose?.text || '', '')
+        .replace(/\d+(?:\.\d+)?/g, '')
+        .trim()
       if (name && [...name].length <= 16) d.fields.name = name
     }
-    const dose = seg.match(/(\d+(?:\.\d+)?)\s*(?:ml|毫升|滴|袋|粒|颗)/)
-    if (dose) d.fields.dose = dose[0]
   } else if (d.type === 'bath') {
-    const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
-    if (n != null) d.fields.minutes = n
+    const n = takeQty(hits, 'min')
+    if (n) {
+      d.fields.minutes = n.n
+      if (n.inferred) d.inferred.push('时长')
+    }
   } else if (d.type === 'pump') {
     if (seg.includes('双侧') || seg.includes('两边')) d.fields.side = '双侧'
     else if (seg.includes('左侧') || seg.includes('左边')) d.fields.side = '左侧'
     else if (seg.includes('右侧') || seg.includes('右边')) d.fields.side = '右侧'
-    const ml = firstNum(/(\d+(?:\.\d+)?)\s*(?:ml|ML|毫升)/, seg)
-    if (ml != null) d.fields.ml = ml
-    const min = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
-    if (min != null) d.fields.minutes = min
+    const mlExact = hits.find(h => h.unit === 'ml' && qtyOk('ml', h.n))
+    const minExact = hits.find(h => h.unit === 'min' && qtyOk('min', h.n))
+    const bare = hits.find(h => h.unit === '' && qtyOk('ml', h.n))
+    if (mlExact) d.fields.ml = mlExact.n
+    else if (bare) { d.fields.ml = bare.n; d.inferred.push('奶量') }
+    if (minExact) d.fields.minutes = minExact.n
   } else if (d.type === 'sleep') {
     d.fields.action = (seg.includes('醒来') || seg.includes('起床')) ? 'end' : 'start'
-    const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
-    if (n != null) d.fields.minutes = n
+    const n = takeQty(hits, 'min')
+    if (n) {
+      d.fields.minutes = n.n
+      if (n.inferred) d.inferred.push('时长')
+    }
   } else if (d.type === 'spit') {
     if (seg.includes('很多') || seg.includes('量大')) d.fields.amount = '多'
     else if (seg.includes('一点') || seg.includes('少量')) d.fields.amount = '少'
   } else if (d.type === 'activity') {
     d.fields.scene = seg.includes('散步') ? '散步' : seg.includes('晒太阳') ? '晒太阳' : '户外'
-    const n = firstNum(/(\d+(?:\.\d+)?)\s*(?:分钟|分)/, seg)
-    if (n != null) d.fields.minutes = n
+    const n = takeQty(hits, 'min')
+    if (n) {
+      d.fields.minutes = n.n
+      if (n.inferred) d.inferred.push('时长')
+    }
   }
 }
 
