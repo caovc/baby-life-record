@@ -59,14 +59,14 @@ func (s *StorageService) AvatarExists(hash string) (bool, error) {
 	return avatar.Exists(s.dataDir, hash), nil
 }
 
-func (s *StorageService) syncAvatarsWith(cli *cloudbackup.Client, remoteDir, pass, stateJSON string) (uploaded, downloaded int, warn string) {
+func (s *StorageService) syncAvatarsWith(cli *cloudbackup.Client, remoteDir, pass, stateJSON string) (uploaded, uploadedBytes, downloaded, downloadedBytes int, warn string) {
 	hashes := avatar.CollectHashesFromStateJSON(stateJSON)
 	if len(hashes) == 0 {
-		return 0, 0, ""
+		return 0, 0, 0, 0, ""
 	}
 	remote, err := cloudbackup.ListAvatarHashes(cli, remoteDir)
 	if err != nil {
-		return 0, 0, "列出云端头像失败：" + err.Error()
+		return 0, 0, 0, 0, "列出云端头像失败：" + err.Error()
 	}
 	remoteSet := map[string]bool{}
 	for _, h := range remote {
@@ -92,6 +92,7 @@ func (s *StorageService) syncAvatarsWith(cli *cloudbackup.Client, remoteDir, pas
 				continue
 			}
 			uploaded++
+			uploadedBytes += len(enc)
 			continue
 		}
 		// missing locally — try download
@@ -109,6 +110,7 @@ func (s *StorageService) syncAvatarsWith(cli *cloudbackup.Client, remoteDir, pas
 			continue
 		}
 		downloaded++
+		downloadedBytes += len(blob)
 	}
-	return uploaded, downloaded, warn
+	return uploaded, uploadedBytes, downloaded, downloadedBytes, warn
 }

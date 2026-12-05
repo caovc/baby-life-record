@@ -2,6 +2,7 @@ package syncflow
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -86,13 +87,17 @@ func TestEmptyLocalMergesCloudShard(t *testing.T) {
 	}
 }
 
-func TestUserFacingErrHidesEnglishEmpty(t *testing.T) {
+func TestUserFacingErrKeepsUpstreamDetail(t *testing.T) {
 	msg := UserFacingErr("读取本地失败：", babystore.ErrEmpty)
-	if strings.Contains(msg, "no app state stored") {
-		t.Fatalf("leaked english: %s", msg)
-	}
 	if !strings.Contains(msg, "本地还没有档案") {
 		t.Fatalf("want chinese empty hint, got %s", msg)
+	}
+	if !strings.Contains(msg, "no app state stored") {
+		t.Fatalf("want upstream detail, got %s", msg)
+	}
+	dec := UserFacingErr("", fmt.Errorf("解密 phone-a 的第 1 次变更：备份口令不正确或文件已损坏：cipher: message authentication failed"))
+	if !strings.Contains(dec, "解密失败") || !strings.Contains(dec, "cipher: message authentication failed") {
+		t.Fatalf("decrypt detail dropped: %s", dec)
 	}
 }
 

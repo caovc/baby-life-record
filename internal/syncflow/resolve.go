@@ -10,43 +10,53 @@ import (
 	"github.com/google/uuid"
 )
 
-// UserFacingErr maps storage/sync errors to short Chinese copy. Never surfaces raw Go English strings.
+// UserFacingErr leads with a short Chinese reason and keeps the upstream or
+// program error in parentheses so a failed sync can be diagnosed.
 func UserFacingErr(prefix string, err error) string {
 	if err == nil {
 		return prefix
 	}
-	if errors.Is(err, babystore.ErrEmpty) {
-		if prefix != "" {
-			return prefix + "本地还没有档案"
-		}
-		return "本地还没有档案"
-	}
-	if errors.Is(err, babystore.ErrCorrupt) {
-		if prefix != "" {
-			return prefix + "本地数据库损坏"
-		}
-		return "本地数据库损坏"
-	}
-	msg := err.Error()
-	lower := strings.ToLower(msg)
+	detail := clipRunes(strings.TrimSpace(err.Error()), 300)
+	var lead string
 	switch {
-	case strings.Contains(msg, "401"), strings.Contains(lower, "unauthorized"):
-		return "坚果云账号或应用密码不正确"
-	case strings.Contains(msg, "403"), strings.Contains(lower, "forbidden"):
-		return "坚果云拒绝访问，请检查目录权限"
-	case strings.Contains(msg, "404"), strings.Contains(lower, "not found"):
-		return "云端目录或文件不存在，请检查远程目录"
-	case strings.Contains(lower, "timeout"), strings.Contains(lower, "deadline"):
-		return "网络超时，请稍后重试"
-	case strings.Contains(lower, "connection"), strings.Contains(lower, "network"), strings.Contains(lower, "dial "):
-		return "网络连接失败，请检查网络后重试"
-	case strings.Contains(msg, "解密"), strings.Contains(lower, "decrypt"), strings.Contains(lower, "cipher"), strings.Contains(lower, "authentication failed"):
-		return "解密失败，请确认备份加密口令是否正确"
+	case errors.Is(err, babystore.ErrEmpty):
+		lead = "本地还没有档案"
+	case errors.Is(err, babystore.ErrCorrupt):
+		lead = "本地数据库损坏"
+	default:
+		lower := strings.ToLower(detail)
+		switch {
+		case strings.Contains(detail, "401"), strings.Contains(lower, "unauthorized"):
+			lead = "坚果云账号或应用密码不正确"
+		case strings.Contains(detail, "403"), strings.Contains(lower, "forbidden"):
+			lead = "坚果云拒绝访问，请检查目录权限"
+		case strings.Contains(detail, "404"), strings.Contains(lower, "not found"):
+			lead = "云端目录或文件不存在，请检查远程目录"
+		case strings.Contains(lower, "timeout"), strings.Contains(lower, "deadline"):
+			lead = "网络超时，请稍后重试"
+		case strings.Contains(lower, "connection"), strings.Contains(lower, "network"), strings.Contains(lower, "dial "):
+			lead = "网络连接失败，请检查网络后重试"
+		case strings.Contains(detail, "解密"), strings.Contains(lower, "decrypt"), strings.Contains(lower, "cipher"), strings.Contains(lower, "authentication failed"):
+			lead = "解密失败，请确认备份加密口令是否正确"
+		default:
+			lead = "操作失败，请稍后重试"
+		}
 	}
 	if prefix != "" {
-		return prefix + "操作失败，请稍后重试"
+		lead = prefix + lead
 	}
-	return "操作失败，请稍后重试"
+	if detail == "" || strings.Contains(lead, detail) {
+		return lead
+	}
+	return lead + "（" + detail + "）"
+}
+
+func clipRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 func EmptyDocJSON(deviceID string) string {

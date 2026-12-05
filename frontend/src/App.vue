@@ -12,6 +12,7 @@ import CatchupPage from './pages/CatchupPage.vue'
 import SmartRecordPage from './pages/SmartRecordPage.vue'
 import {
   initStorage, storageReady, storageError, needsSetup, clearAll, syncNow, state,
+  syncHint, syncHintWarn, armQuietSyncPoll, disarmQuietSyncPoll,
 } from './lib/store'
 import { catchupOpen } from './lib/catchup'
 import { smartOpen, openSmartRecord } from './lib/smart'
@@ -55,7 +56,13 @@ async function onClearCorrupt() {
 onMounted(() => {
   void initStorage()
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.sync?.autoSync) void syncNow(true)
+    const visible = document.visibilityState === 'visible'
+    if (visible && state.sync?.autoSync) {
+      void syncNow(true, { announce: true })
+      armQuietSyncPoll()
+    } else {
+      disarmQuietSyncPoll()
+    }
   })
   window.addEventListener('baby-smart', (ev: Event) => {
     const typ = (ev as CustomEvent).detail?.type
@@ -87,6 +94,9 @@ const themeConfig = {
     <div class="app-shell">
       <am-notice-bar v-if="storageError" color="error" wrap :closeable="false">
         {{ storageError }}
+      </am-notice-bar>
+      <am-notice-bar v-if="syncHint" :color="syncHintWarn ? 'warning' : 'info'" wrap :closeable="false">
+        {{ syncHint }}
       </am-notice-bar>
 
       <div v-if="!storageReady" class="boot-mask">正在打开本地记录…</div>
