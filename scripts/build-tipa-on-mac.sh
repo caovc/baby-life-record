@@ -79,6 +79,8 @@ fi
 EXEC_PATH="$APP_BUNDLE/$EXEC_NAME"
 [[ -f "$EXEC_PATH" ]] || { echo "ERROR: executable not found: $EXEC_PATH"; ls -la "$APP_BUNDLE"; exit 1; }
 
+# TrollStore matches the bundle id, not a development certificate. ldid does not
+# mint a new signing identity per machine, so later tipa builds install over this one.
 echo "==> ldid ad-hoc sign with entitlements: $ENTITLEMENTS"
 ldid "-S${ENTITLEMENTS}" "$EXEC_PATH"
 # Also sign any nested Mach-Os if present
