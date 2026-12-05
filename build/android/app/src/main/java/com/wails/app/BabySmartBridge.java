@@ -10,6 +10,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -36,16 +38,31 @@ import java.util.Locale;
  * voice_recognition_service / queryIntentServices / known OEM components, then
  * ACTION_RECOGNIZE_SPEECH. Copy must not lead with "没有语音识别服务" while a path
  * may still work.
+ *
+ * startListening() returning is not success. A short silence timeout on every
+ * Android phone destroys that recognizer and opens the system voice UI.
+ * Domestic OEMs (vivo/iQOO, Xiaomi/Redmi/POCO, Huawei/Honor, OPPO/OnePlus/realme,
+ * Meizu) also skip a fake or missing in-app engine. No vendor RecognitionService
+ * class is hardcoded, and FakeRecognitionService is skipped rather than bound.
  */
 public class BabySmartBridge {
     static final int MIC_PERMISSION_REQUEST = 7101;
     static final int SPEECH_UI_REQUEST = 7102;
 
     private final MainActivity activity;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
+    private Runnable silenceWatch;
+    private int speechGeneration = 0;
+    private boolean speechProgress = false;
+    private boolean domesticOem = false;
     private boolean listening = false;
     private boolean speechUiPending = false;
     private boolean suppressUiFallback = false;
+    /** Terminal error or final already delivered; do not also arm a silence fallback. */
+    private boolean speechSettled = false;
+    /** True while cancel/destroy is running, so that onError is not a user-visible failure. */
+    private boolean destroyingRecognizer = false;
 
     public BabySmartBridge(MainActivity activity) {
         this.activity = activity;
@@ -315,36 +332,50 @@ public class BabySmartBridge {
     void onSpeechUiResult(int resultCode, Intent data) {
         speechUiPending = false;
         listening = false;
-        if (resultCode != android.app.Activity.RESULT_OK || data == null) {
-            emit("error", "", "已取消语音输入。可以说完后再试，或改用粘贴。");
-            return;
-        }
-        ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-        String text = "";
-        if (results != null && !results.isEmpty() && results.get(0) != null) {
-            text = results.get(0).trim();
-        }
-        if (text.isEmpty()) {
-            emit("error", "", "没有听清，请再试一次或改用粘贴。");
-        } else {
-            emit("final", text, "");
-        }
+        speechGeneration++;
+        cancelSilenceWatch();
+        boolean ok = resultCode == android.app.Activity.RESULT_OK && data != null;
+        String text = ok ? textFromIntent(data) : "";
+        SpeechFallbackPolicy.Emitted ev = SpeechFallbackPolicy.fromRecognizedText(ok, text);
+        emit(ev.type, ev.text, ev.message);
     }
 
     /** Try OEM/in-app SpeechRecognizer first, then system voice-input UI. */
     private void startSpeechAttemptOnMain() {
         stopOnMain();
+        speechGeneration++;
         suppressUiFallback = false;
-        if (tryStartInAppRecognizer()) return;
-        emit("notice", "", "即将打开系统语音输入。");
-        startSystemUiOnMain();
+        speechProgress = false;
+        speechSettled = false;
+        domesticOem = SpeechFallbackPolicy.isDomesticOem(Build.MANUFACTURER, Build.BRAND);
+        if (tryStartInAppRecognizer()) {
+            // startListening() returned is not success. Arm the silence timeout
+            // unless the engine already answered, the user stopped, or the system UI is opening.
+            if (!speechUiPending && !speechProgress && !speechSettled && !suppressUiFallback) {
+                armSilenceWatch(speechGeneration);
+            }
+            return;
+        }
+        openSystemUiFromAttempt();
     }
 
     private boolean tryStartInAppRecognizer() {
         List<ComponentName> candidates = candidateRecognitionComponents();
-        // Also try the default recognizer (even when isRecognitionAvailable is false).
+        if (SpeechFallbackPolicy.preferSystemUiWithoutInApp(domesticOem, candidates.size())) {
+            Log.i(TAG, "domestic OEM has no real RecognitionService; opening system voice UI");
+            return false;
+        }
+        // Default recognizer last. On a domestic OEM this is skipped when nothing real
+        // is advertised, because that bind is often FakeRecognitionService and then stays silent.
         candidates.add(null);
         for (ComponentName cn : candidates) {
+            if (speechUiPending || suppressUiFallback) return true;
+            if (cn != null && SpeechFallbackPolicy.isFakeRecognitionService(cn.getClassName())) {
+                Log.i(TAG, "skip FakeRecognitionService " + cn.flattenToShortString());
+                continue;
+            }
+            speechGeneration++;
+            final int generation = speechGeneration;
             try {
                 stopRecognizerOnly();
                 if (cn != null) {
@@ -355,49 +386,119 @@ public class BabySmartBridge {
                     Log.i(TAG, "createSpeechRecognizer default");
                 }
                 if (recognizer == null) continue;
-                recognizer.setRecognitionListener(new RecognitionListener() {
-                    @Override public void onReadyForSpeech(Bundle params) {}
-                    @Override public void onBeginningOfSpeech() {}
-                    @Override public void onRmsChanged(float rmsdB) {}
-                    @Override public void onBufferReceived(byte[] buffer) {}
-                    @Override public void onEndOfSpeech() {}
-                    @Override public void onError(int error) {
-                        listening = false;
-                        if (suppressUiFallback) return;
-                        if (shouldFallbackToUi(error)) {
-                            emit("notice", "", "即将打开系统语音输入。");
-                            startSystemUiOnMain();
-                            return;
-                        }
-                        emit("error", "", speechError(error));
-                    }
-                    @Override public void onResults(Bundle results) {
-                        listening = false;
-                        String text = firstResult(results);
-                        emit("final", text, text.isEmpty() ? "没有听清，请再试一次或改用粘贴" : "");
-                    }
-                    @Override public void onPartialResults(Bundle partialResults) {
-                        String text = firstResult(partialResults);
-                        if (!text.isEmpty()) emit("partial", text, "");
-                    }
-                    @Override public void onEvent(int eventType, Bundle params) {}
-                });
-                Intent intent = buildRecognizeIntent();
+                recognizer.setRecognitionListener(recognitionListener(generation));
                 listening = true;
-                recognizer.startListening(intent);
+                recognizer.startListening(buildRecognizeIntent());
+                // Returned from startListening is not finished success. The caller
+                // arms a silence timeout unless a callback already settled the session.
                 return true;
             } catch (SecurityException se) {
                 Log.w(TAG, "bind denied for " + cn, se);
+                if (speechUiPending) return true;
                 stopRecognizerOnly();
             } catch (Exception e) {
                 Log.w(TAG, "create/start failed for " + cn, e);
+                if (speechUiPending) return true;
                 stopRecognizerOnly();
             }
         }
         return false;
     }
 
-    private void startSystemUiOnMain() {
+    private RecognitionListener recognitionListener(final int generation) {
+        return new RecognitionListener() {
+            private boolean live() {
+                return generation == speechGeneration && !destroyingRecognizer;
+            }
+
+            @Override public void onReadyForSpeech(Bundle params) {
+                if (!live()) return;
+                speechProgress = true;
+                cancelSilenceWatch();
+            }
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onError(int error) {
+                if (!live()) return;
+                listening = false;
+                SpeechFallbackPolicy.Action action = SpeechFallbackPolicy.onRecognizerError(
+                        error,
+                        domesticOem,
+                        speechProgress,
+                        hasRecognitionService(),
+                        suppressUiFallback,
+                        speechUiPending);
+                if (action == SpeechFallbackPolicy.Action.FALLBACK_SYSTEM_UI) {
+                    Log.i(TAG, "in-app recognizer error " + error + " -> system voice UI");
+                    openSystemUiFromFallback(generation);
+                    return;
+                }
+                if (action == SpeechFallbackPolicy.Action.REPORT_ERROR) {
+                    speechSettled = true;
+                    cancelSilenceWatch();
+                    emit("error", "", SpeechFallbackPolicy.speechError(error));
+                }
+            }
+            @Override public void onResults(Bundle results) {
+                if (!live()) return;
+                speechProgress = true;
+                speechSettled = true;
+                cancelSilenceWatch();
+                listening = false;
+                SpeechFallbackPolicy.Emitted ev = SpeechFallbackPolicy.fromRecognizedText(
+                        true, textFromBundle(results));
+                emit(ev.type, ev.text, ev.message);
+            }
+            @Override public void onPartialResults(Bundle partialResults) {
+                if (!live()) return;
+                String text = textFromBundle(partialResults);
+                if (text.isEmpty()) return;
+                speechProgress = true;
+                cancelSilenceWatch();
+                emit("partial", text, "");
+            }
+            @Override public void onEvent(int eventType, Bundle params) {}
+        };
+    }
+
+    private void armSilenceWatch(final int generation) {
+        cancelSilenceWatch();
+        Log.i(TAG, "in-app listening; system UI if silent for " + SpeechFallbackPolicy.SILENCE_TIMEOUT_MS + "ms");
+        silenceWatch = () -> {
+            boolean superseded = generation != speechGeneration || speechUiPending;
+            SpeechFallbackPolicy.Action action = SpeechFallbackPolicy.onSilence(
+                    speechProgress, suppressUiFallback, superseded);
+            if (action != SpeechFallbackPolicy.Action.FALLBACK_SYSTEM_UI) return;
+            Log.i(TAG, "in-app recognizer silent; opening system voice UI");
+            openSystemUiFromFallback(generation);
+        };
+        mainHandler.postDelayed(silenceWatch, SpeechFallbackPolicy.SILENCE_TIMEOUT_MS);
+    }
+
+    private void openSystemUiFromAttempt() {
+        if (suppressUiFallback || speechUiPending) return;
+        speechUiPending = true;
+        emit("notice", "", SpeechFallbackPolicy.FALLBACK_NOTICE);
+        launchSystemVoiceUi();
+    }
+
+    /** Silence timeout, or an immediate error on a domestic OEM. */
+    private void openSystemUiFromFallback(int generation) {
+        if (generation != speechGeneration) return;
+        if (suppressUiFallback || speechUiPending) return;
+        speechUiPending = true;
+        speechGeneration++;
+        cancelSilenceWatch();
+        stopRecognizerOnly();
+        emit("notice", "", SpeechFallbackPolicy.FALLBACK_NOTICE);
+        launchSystemVoiceUi();
+    }
+
+    private void launchSystemVoiceUi() {
+        // Set before destroy so a recognizer onError cannot start a second UI.
+        speechUiPending = true;
         stopRecognizerOnly();
         try {
             Intent intent = buildRecognizeIntent();
@@ -416,16 +517,17 @@ public class BabySmartBridge {
                     }
                 }
             }
-            speechUiPending = true;
             listening = true;
             activity.startActivityForResult(intent, SPEECH_UI_REQUEST);
         } catch (ActivityNotFoundException e) {
             speechUiPending = false;
             listening = false;
+            speechSettled = true;
             emit("error", "", "本机没有可用的系统语音接口。请到系统设置里启用语音识别 / 语音输入，或改用粘贴、截图。");
         } catch (Exception e) {
             speechUiPending = false;
             listening = false;
+            speechSettled = true;
             emit("error", "", "无法打开系统语音输入："
                     + (e.getMessage() != null ? e.getMessage() : "请到系统设置启用语音识别，或改用粘贴、截图"));
         }
@@ -440,31 +542,32 @@ public class BabySmartBridge {
         return intent;
     }
 
-    private boolean shouldFallbackToUi(int error) {
-        // Fall back when the in-app recognizer itself looks broken / unbound.
-        // User/network issues (timeout, no match, network) keep their own messages.
-        // ERROR_CLIENT on cancel/stop is common — only treat as broken when no
-        // standard RecognitionService was advertised (typical CN OEM case).
-        if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_SERVER) {
-            return true;
+    private void cancelSilenceWatch() {
+        if (silenceWatch != null) {
+            mainHandler.removeCallbacks(silenceWatch);
+            silenceWatch = null;
         }
-        if (error == SpeechRecognizer.ERROR_CLIENT && !hasRecognitionService()) {
-            return true;
-        }
-        return false;
     }
 
     private void stopRecognizerOnly() {
-        if (recognizer != null) {
-            try { recognizer.stopListening(); } catch (Exception ignored) {}
-            try { recognizer.cancel(); } catch (Exception ignored) {}
-            try { recognizer.destroy(); } catch (Exception ignored) {}
-            recognizer = null;
+        SpeechRecognizer current = recognizer;
+        recognizer = null;
+        if (current == null) return;
+        destroyingRecognizer = true;
+        try {
+            try { current.stopListening(); } catch (Exception ignored) {}
+            try { current.cancel(); } catch (Exception ignored) {}
+            try { current.destroy(); } catch (Exception ignored) {}
+        } finally {
+            destroyingRecognizer = false;
         }
     }
 
     private void stopOnMain() {
         suppressUiFallback = true;
+        speechGeneration++;
+        speechProgress = false;
+        cancelSilenceWatch();
         listening = false;
         speechUiPending = false;
         stopRecognizerOnly();
@@ -501,28 +604,34 @@ public class BabySmartBridge {
         } catch (Exception ignored) {}
     }
 
-    private static String firstResult(Bundle results) {
+    private static String textFromBundle(Bundle results) {
         if (results == null) return "";
-        ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (list == null || list.isEmpty() || list.get(0) == null) return "";
-        return list.get(0).trim();
+        return SpeechFallbackPolicy.chooseInAppResult(new SpeechFallbackPolicy.TextExtras() {
+            @Override public List<String> getStringList(String key) {
+                try { return results.getStringArrayList(key); } catch (Exception e) { return null; }
+            }
+            @Override public String[] getStringArray(String key) {
+                try { return results.getStringArray(key); } catch (Exception e) { return null; }
+            }
+            @Override public String getString(String key) {
+                try { return results.getString(key); } catch (Exception e) { return null; }
+            }
+        });
     }
 
-    private static String speechError(int error) {
-        switch (error) {
-            case SpeechRecognizer.ERROR_AUDIO: return "麦克风不可用，请检查权限或改用粘贴。";
-            case SpeechRecognizer.ERROR_CLIENT: return "语音识别被中断。";
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                return "没有麦克风权限。请在系统设置里允许，才能用语音记录。";
-            case SpeechRecognizer.ERROR_NETWORK:
-            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-                return "系统语音引擎可能需要网络。解析本身仍在本地完成，不会把记录送到我们的云端。也可以改用粘贴。";
-            case SpeechRecognizer.ERROR_NO_MATCH: return "没有听清，请再试一次或改用粘贴。";
-            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "语音识别正忙，请稍后再试。";
-            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "没有听到说话，请再试一次。";
-            case SpeechRecognizer.ERROR_SERVER: return "系统语音服务暂时不可用，请稍后再试或改用粘贴。";
-            default: return "语音识别失败，请再试或改用粘贴。也可到系统设置里检查语音识别是否已启用。";
-        }
+    private static String textFromIntent(Intent data) {
+        if (data == null) return "";
+        return SpeechFallbackPolicy.chooseActivityResult(new SpeechFallbackPolicy.TextExtras() {
+            @Override public List<String> getStringList(String key) {
+                try { return data.getStringArrayListExtra(key); } catch (Exception e) { return null; }
+            }
+            @Override public String[] getStringArray(String key) {
+                try { return data.getStringArrayExtra(key); } catch (Exception e) { return null; }
+            }
+            @Override public String getString(String key) {
+                try { return data.getStringExtra(key); } catch (Exception e) { return null; }
+            }
+        });
     }
 
     void release() { activity.runOnUiThread(this::stopOnMain); }
