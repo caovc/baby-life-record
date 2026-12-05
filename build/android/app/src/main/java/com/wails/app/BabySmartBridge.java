@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -58,6 +59,7 @@ public class BabySmartBridge {
     private boolean domesticOem = false;
     private boolean listening = false;
     private boolean speechUiPending = false;
+    private long speechUiStartedAt = 0L;
     private boolean suppressUiFallback = false;
     /** Terminal error or final already delivered; do not also arm a silence fallback. */
     private boolean speechSettled = false;
@@ -334,9 +336,16 @@ public class BabySmartBridge {
         listening = false;
         speechGeneration++;
         cancelSilenceWatch();
+        long elapsed = speechUiStartedAt > 0 ? SystemClock.elapsedRealtime() - speechUiStartedAt : -1L;
+        speechUiStartedAt = 0L;
+        if (resultCode == SpeechPromptActivity.RESULT_NOT_FOUND) {
+            speechSettled = true;
+            emit("error", "", "本机没有可用的系统语音接口。请到系统设置里启用语音识别 / 语音输入，或改用粘贴、截图。");
+            return;
+        }
         boolean ok = resultCode == android.app.Activity.RESULT_OK && data != null;
         String text = ok ? textFromIntent(data) : "";
-        SpeechFallbackPolicy.Emitted ev = SpeechFallbackPolicy.fromRecognizedText(ok, text);
+        SpeechFallbackPolicy.Emitted ev = SpeechFallbackPolicy.fromSystemUiResult(ok, text, elapsed);
         emit(ev.type, ev.text, ev.message);
     }
 
@@ -518,7 +527,10 @@ public class BabySmartBridge {
                 }
             }
             listening = true;
-            activity.startActivityForResult(intent, SPEECH_UI_REQUEST);
+            speechUiStartedAt = SystemClock.elapsedRealtime();
+            // Not MainActivity: it is singleTask, and that host cancels the
+            // recognizer result before the iQOO voice screen can stay open.
+            SpeechPromptActivity.open(activity, intent, this::onSpeechUiResult);
         } catch (ActivityNotFoundException e) {
             speechUiPending = false;
             listening = false;
@@ -536,7 +548,8 @@ public class BabySmartBridge {
     private Intent buildRecognizeIntent() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.SIMPLIFIED_CHINESE.toString());
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.SIMPLIFIED_CHINESE.toLanguageTag());
+        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.getPackageName());
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         return intent;
@@ -634,5 +647,8 @@ public class BabySmartBridge {
         });
     }
 
-    void release() { activity.runOnUiThread(this::stopOnMain); }
+    void release() {
+        SpeechPromptActivity.clearCallback();
+        activity.runOnUiThread(this::stopOnMain);
+    }
 }

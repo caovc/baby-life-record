@@ -29,6 +29,6 @@ const denied = applySmartEvent({ type: 'denied', message: '没有麦克风权限
 assert(denied.permNote?.includes('没有麦克风权限') && denied.listening === false && denied.toast === undefined, 'denied stays a permission note')
 
 const err = applySmartEvent({ type: 'error', message: '没有听到说话，请再试一次。' })
-assert(err.toast === '没有听到说话，请再试一次。' && err.listening === false, 'engine error toasts')
+assert(err.permNote === '没有听到说话，请再试一次。' && err.listening === false && err.toast === undefined, 'engine error stays on the notice bar')
 
 console.log('smartVoiceEvent tests passed')

@@ -35,8 +35,10 @@ export function applySmartEvent(d: SmartEventDetail | null | undefined): SmartVo
     return { listening: false, permNote: msg, toast: msg }
   }
   if (type === 'error') {
+    // The notice bar already shows this. A second toast sits on the text field
+    // and the placeholder shows through it.
     const msg = message || '语音识别失败'
-    return { listening: false, permNote: msg, toast: msg }
+    return { listening: false, permNote: msg }
   }
   if (type === 'ocr') {
     if (text) return { ocrBusy: false, text, parseText: text, parseDate: detail.date || '' }
