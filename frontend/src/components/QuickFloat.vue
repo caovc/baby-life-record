@@ -77,7 +77,7 @@ function onPick(a: (typeof actions)[number]) {
   background: rgba(31, 46, 38, 0.32);
 }
 .quick-fab {
-  /* Above tab bar (~50px) + gap. Antd also adds env(safe-area-inset-bottom);
+  /* Above in-flow tab bar (~50px) + gap. Antd also adds env(safe-area-inset-bottom);
      fold any extra native --sab on top of env so iOS WKWebView (env=0) still clears Home. */
   --am-float-button-inset-inline-end: 16px;
   --am-float-button-inset-block-end: calc(

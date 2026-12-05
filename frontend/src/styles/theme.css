@@ -20,7 +20,7 @@
 
   /* Tab bar content height (antd default ~50); used for main/FAB clearance. */
   --tabbar-h: 50px;
-  --fab-clearance: 148px; /* tabbar(~50) + fab(~52) + gaps; keeps 今日记录 above FAB */
+  --fab-clearance: 72px; /* fab(~52) + gap; tab is in-flow under .app-main (0.3.7) */
 
   /* Unified radius tokens — keep in sync with App.vue ConfigProvider */
   --radius-xs: 4px;   /* code / micro */
@@ -37,19 +37,34 @@
   --am-border-radius-xl: var(--radius-xl);
 }
 
+/*
+  0.3.7 scroll shell: lock the viewport so ONLY .app-main scrolls.
+  Document (html/body) must not scroll — otherwise iOS draws the scrollbar
+  through the fixed/bottom tab bar down into the Home Indicator.
+*/
 html, body, #app {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  min-height: 100%;
+  height: 100%;
+  max-width: 100%;
+  overflow: hidden; /* no document scroll (x or y) */
+  overscroll-behavior: none;
+  box-sizing: border-box;
 }
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
 }
 
+/* ConfigProvider (and any single wrapper) must pass height through to .app-shell */
+#app > * {
+  height: 100%;
+  max-height: 100%;
+}
+
 .app-shell {
-  min-height: 100dvh;
+  height: 100%;
   max-width: 480px;
   margin: 0 auto;
   background: var(--bg);
@@ -57,33 +72,45 @@ body {
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
   /* Bottom chrome (tab bar) owns --safe-bottom; do not pad the shell itself. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .app-main {
-  padding: 12px 12px calc(108px + var(--safe-bottom));
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 12px 12px 16px;
+  scroll-padding-bottom: var(--fab-clearance);
 }
 .app-main-fab {
-  padding-bottom: calc(var(--fab-clearance) + var(--safe-bottom));
+  /* Tab bar is in-flow below main; only clear the floating + button. */
+  padding-bottom: var(--fab-clearance);
 }
 
 /*
-  Tab bar pinned to the PHYSICAL bottom:
-  - wrap is position:fixed; bottom:0 so BACKGROUND paints into the Home/gesture inset
-  - padding-bottom lifts only the icons/labels (am-tab-bar must NOT be fixed, or it
-    escapes this padding and sits on the Home Indicator)
+  Tab bar pinned to the PHYSICAL bottom of the shell (document flow, not fixed):
+  - flex-shrink:0 keeps it at the bottom of the 100%-tall column
+  - BACKGROUND paints into the Home/gesture inset via padding-bottom
+  - icons/labels sit above the inset (am-tab-bar must NOT be fixed)
+  - scrollbar of .app-main ends above this bar (0.3.7)
 */
 .tabbar-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex-shrink: 0;
   z-index: 50;
   display: flex;
   justify-content: center;
+  width: 100%;
   padding-bottom: var(--safe-bottom);
   background: #fff;
   border-top: 1px solid var(--line);
-  /* Ensure the white chrome continues under the home indicator even if children shrink. */
   box-sizing: border-box;
 }
 .tabbar-wrap > * { width: 100%; max-width: 480px; }
@@ -97,7 +124,15 @@ body {
 
 .page { display: flex; flex-direction: column; gap: 12px; }
 
-.setup-page { padding: 8px 16px 32px; }
+.setup-page {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: 8px 16px calc(32px + var(--safe-bottom));
+}
 .setup-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 16px 8px 20px; }
 .setup-title { font-size: 20px; font-weight: 700; margin: 8px 0 0; color: var(--text); }
 .setup-desc { font-size: 13px; color: var(--text-2); line-height: 1.6; margin: 0; }
@@ -153,7 +188,19 @@ body {
 }
 
 .chart-svg { width: 100%; overflow: hidden; }
-.boot-mask { padding: 48px 16px; text-align: center; color: var(--text-2); font-size: 14px; }
+.boot-mask {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 14px;
+}
 
 .sheet-body { padding: 16px 16px calc(16px + var(--safe-bottom)); max-height: 78vh; overflow-y: auto; }
 .sheet-title { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
@@ -168,12 +215,6 @@ html {
   font-size: 100%;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  scroll-padding-bottom: calc(var(--fab-clearance) + var(--safe-bottom));
-}
-html, body, #app {
-  overflow-x: hidden;
-  max-width: 100%;
-  box-sizing: border-box;
 }
 *, *::before, *::after { box-sizing: inherit; }
 
@@ -210,10 +251,10 @@ html, body, #app {
 /* Landscape: keep the same column, don't blow the tab bar. */
 @media (orientation: landscape) {
   .app-main {
-    padding-bottom: calc(72px + var(--safe-bottom));
+    padding-bottom: 12px;
   }
   .app-main-fab {
-    padding-bottom: calc(96px + var(--safe-bottom));
+    padding-bottom: 64px;
   }
   .sheet-body { max-height: 70vh; }
 }
