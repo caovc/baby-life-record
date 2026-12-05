@@ -104,6 +104,7 @@ tasks:
           MAIN_M=build/ios/main.m
         fi
         SAFE_M=build/ios/safe_area_edge.m
+        SMART_M=build/ios/baby_smart_bridge.m
         xcrun -sdk {{.IOS_SDK}} clang \
           -target {{.IOS_TARGET}} \
           -isysroot {{.SDK_PATH}} \
@@ -111,11 +112,11 @@ tasks:
           -framework Security -framework CoreFoundation \
           -framework UniformTypeIdentifiers \
           -framework LocalAuthentication -framework UserNotifications \
-          -framework AVFoundation \
+          -framework AVFoundation -framework Speech -framework Vision \
           -framework CoreLocation -framework CoreMotion -framework SystemConfiguration \
           -lresolv \
           -o "{{.BIN_DIR}}/{{.APP_NAME | lower}}" \
-          "$MAIN_M" "$SAFE_M" -Wl,-force_load,"{{.BIN_DIR}}/{{.APP_NAME}}.a"
+          "$MAIN_M" "$SAFE_M" "$SMART_M" -Wl,-force_load,"{{.BIN_DIR}}/{{.APP_NAME}}.a"
 
   create:app:bundle:
     summary: Creates an iOS `.app` bundle

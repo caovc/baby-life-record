@@ -13,9 +13,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.5</string>
+    <string>0.3.6</string>
     <key>CFBundleVersion</key>
-    <string>0.3.5</string>
+    <string>0.3.6</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>MinimumOSVersion</key>
@@ -57,5 +57,13 @@
     <key>CFBundleGetInfoString</key>
     <string>This is a comment</string>
     
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>用于智能记录里的语音转成文字。优先在设备本地识别，再本地解析成喂奶等记录；不会把录音上传到我们的服务器。</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>用于智能记录的语音输入。录音只在设备上转成文字并本地解析，不会上传到我们的服务器。</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>用于从相册选择微信截图等图片，在设备上识别文字后再本地解析成生活记录。</string>
+    <key>NSCameraUsageDescription</key>
+    <string>用于拍摄宝宝头像或相关照片，保存在本机档案中。</string>
 </dict>
 </plist>

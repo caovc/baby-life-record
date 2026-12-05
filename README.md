@@ -2,7 +2,7 @@
 
 家庭用的宝宝生活记录 App，界面是「薄荷庭院」风格（主色 `#4CAF7D`）。技术栈为 [Wails](https://wails.io) v3.1 + Vue 3 + [Ant Design Mobile](https://antdv-next.github.io/mobile/)（`@antdv-next/mobile`）。
 
-当前版本 **0.3.5**（`versionCode` 9），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
+当前版本 **0.3.6**（`versionCode` 10），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
 
 ## 功能
 
@@ -26,7 +26,7 @@
 
 安装包和源码包在 [Releases](https://github.com/caovc/baby-life-record/releases) 下载，不会放进 Git 仓库。
 
-- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.5.apk`。0.3.5 修了 iOS/Android 全面屏安全区：tab 栏背景贴屏幕底、图标让开 Home/手势条，FAB 与内容不再被挡；因内置离线中文 OCR，体积约 33MB。
+- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.6.apk`。0.3.6 把智能记录的语音和截图 OCR 接到 iOS 系统 Speech / Vision；并保留 0.3.5 全面屏安全区。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
 - **TrollStore tipa**：不需要苹果开发者证书。用 TrollStore 在支持的系统上打开安装。公开资料大致为 iOS 14.0b2–16.6.1、16.7 RC、17.0；16.7.x 除该 RC 以及 17.0.1 以上一般不行。请以 [TrollStore](https://github.com/opa334/TrollStore) 说明为准。
 
 ## GitHub Actions
@@ -68,5 +68,5 @@ TrollStore tipa 只能在 macOS + 完整 Xcode + `ldid`（`brew install ldid`）
 ## 限制
 
 - APK 仍是 debug 签名；也仍带有 Wails 模板里的部分权限（相机、定位、生物识别等）
-- 浏览器预览里，头像不落盘，导出不会写入系统「下载」，语音和截图识别需在真机 App 里使用
+- 浏览器预览里，头像不落盘，导出不会写入系统「下载」；语音和截图识别需要 iPhone / Android 安装包里的系统能力
 - 系统通知、下载目录和分享菜单需要在手机上再确认一次

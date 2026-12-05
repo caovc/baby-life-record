@@ -8,6 +8,10 @@
 /* Begin PBXBuildFile section */
 		C0DEBEEF0000000000000001 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000002 /* main.m */; };
 		C0DEBEEF00000000000000A1 /* safe_area_edge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF00000000000000A2 /* safe_area_edge.m */; };
+		C0DEBEEF00000000000000B1 /* baby_smart_bridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DEBEEF00000000000000B2 /* baby_smart_bridge.m */; };
+		C0DEBEEF00000000000000F8 /* Speech.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000108 /* Speech.framework */; };
+		C0DEBEEF00000000000000F9 /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000109 /* Vision.framework */; };
+		C0DEBEEF00000000000000FA /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF000000000000010A /* AVFoundation.framework */; };
 		C0DEBEEF00000000000000F1 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000101 /* UIKit.framework */; };
 		C0DEBEEF00000000000000F2 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000102 /* Foundation.framework */; };
 		C0DEBEEF00000000000000F3 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DEBEEF0000000000000103 /* WebKit.framework */; };
@@ -20,6 +24,7 @@
 /* Begin PBXFileReference section */
 		C0DEBEEF0000000000000002 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		C0DEBEEF00000000000000A2 /* safe_area_edge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = safe_area_edge.m; sourceTree = "<group>"; };
+		C0DEBEEF00000000000000B2 /* baby_smart_bridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = baby_smart_bridge.m; sourceTree = "<group>"; };
 		C0DEBEEF0000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		C0DEBEEF0000000000000004 /* 宝宝生活记录.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "宝宝生活记录.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DEBEEF0000000000000101 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
@@ -29,6 +34,9 @@
 		C0DEBEEF0000000000000105 /* CoreFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreFoundation.framework; path = System/Library/Frameworks/CoreFoundation.framework; sourceTree = SDKROOT; };
 		C0DEBEEF0000000000000106 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.text-based-dylib-definition; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
 		C0DEBEEF0000000000000107 /* 宝宝生活记录.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = "宝宝生活记录.a"; path = "../../../bin/宝宝生活记录.a"; sourceTree = SOURCE_ROOT; };
+		C0DEBEEF0000000000000108 /* Speech.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Speech.framework; path = System/Library/Frameworks/Speech.framework; sourceTree = SDKROOT; };
+		C0DEBEEF0000000000000109 /* Vision.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Vision.framework; path = System/Library/Frameworks/Vision.framework; sourceTree = SDKROOT; };
+		C0DEBEEF000000000000010A /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -54,6 +62,7 @@
 			children = (
 				C0DEBEEF0000000000000002 /* main.m */,
 				C0DEBEEF00000000000000A2 /* safe_area_edge.m */,
+				C0DEBEEF00000000000000B2 /* baby_smart_bridge.m */,
 				C0DEBEEF0000000000000003 /* Info.plist */,
 			);
 			path = main;
@@ -69,6 +78,9 @@
 				C0DEBEEF0000000000000105 /* CoreFoundation.framework */,
 				C0DEBEEF0000000000000106 /* libresolv.tbd */,
 				C0DEBEEF0000000000000107 /* 宝宝生活记录.a */,
+				C0DEBEEF0000000000000108 /* Speech.framework */,
+				C0DEBEEF0000000000000109 /* Vision.framework */,
+				C0DEBEEF000000000000010A /* AVFoundation.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -136,6 +148,9 @@
 				C0DEBEEF00000000000000F4 /* Security.framework in Frameworks */,
 				C0DEBEEF00000000000000F5 /* CoreFoundation.framework in Frameworks */,
 				C0DEBEEF00000000000000F6 /* libresolv.tbd in Frameworks */,
+				C0DEBEEF00000000000000F8 /* Speech.framework in Frameworks */,
+				C0DEBEEF00000000000000F9 /* Vision.framework in Frameworks */,
+				C0DEBEEF00000000000000FA /* AVFoundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,6 +184,7 @@
 			files = (
 				C0DEBEEF0000000000000001 /* main.m in Sources */,
 				C0DEBEEF00000000000000A1 /* safe_area_edge.m in Sources */,
+				C0DEBEEF00000000000000B1 /* baby_smart_bridge.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

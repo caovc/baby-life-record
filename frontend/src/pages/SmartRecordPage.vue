@@ -14,7 +14,7 @@ const nativeNote = ref('')
 const permNote = ref('')
 const drafts = ref<(SmartDraft & { keep: boolean })[]>([])
 const saving = ref(false)
-const nativeCap = ref({ speech: false, ocr: false })
+const nativeCap = ref({ speech: false, ocr: false, speechOnDevice: false, platform: '' as string })
 
 const tabs = [
   { label: '粘贴', value: 'paste' },
@@ -30,11 +30,16 @@ function cap() {
     try {
       const raw = api.capabilities()
       const c = typeof raw === 'string' ? JSON.parse(raw) : raw
-      nativeCap.value = { speech: !!c.speech, ocr: !!c.ocr }
+      nativeCap.value = {
+        speech: !!c.speech,
+        ocr: !!c.ocr,
+        speechOnDevice: !!c.speechOnDevice,
+        platform: typeof c.platform === 'string' ? c.platform : '',
+      }
       return
     } catch { /* ignore */ }
   }
-  nativeCap.value = { speech: false, ocr: false }
+  nativeCap.value = { speech: false, ocr: false, speechOnDevice: false, platform: '' }
 }
 
 const isNative = computed(() => nativeCap.value.speech || nativeCap.value.ocr || !!(window as any).babySmart)
@@ -79,6 +84,9 @@ function onSmartEvent(ev: Event) {
     text.value = d.text
     runParse(d.text)
   }
+  if (d.type === 'notice' && d.message) {
+    permNote.value = d.message
+  }
   if (d.type === 'denied') {
     permNote.value = d.message || '权限被拒绝'
     listening.value = false
@@ -90,7 +98,7 @@ async function startVoice() {
   cap()
   permNote.value = ''
   if (!nativeCap.value.speech) {
-    nativeNote.value = '浏览器预览里语音识别不稳定，请在真机上使用。你可以先用粘贴解析。'
+    nativeNote.value = '当前环境没有系统语音识别。请在已安装的 iPhone 或 Android App 里使用，或先用粘贴解析。'
     toast(nativeNote.value)
     return
   }
@@ -104,6 +112,9 @@ async function startVoice() {
       return
     }
   } catch { /* start anyway */ }
+  if (nativeCap.value.platform === 'ios' && nativeCap.value.speech && !nativeCap.value.speechOnDevice) {
+    permNote.value = '当前设备可能不支持离线中文语音，将尝试系统联网识别。转写后的解析仍在本地完成，不会把记录送到我们的云端。'
+  }
   listening.value = true
   text.value = ''
   try { api.startSpeech() } catch (e: any) {
@@ -128,7 +139,7 @@ async function onPickImage(ev: Event) {
   permNote.value = ''
   cap()
   if (!nativeCap.value.ocr) {
-    nativeNote.value = '截图文字识别需要在真机上使用（本地 ML Kit）。你可以先把识别出的文字粘贴到这里。'
+    nativeNote.value = '当前环境没有系统截图识字。请在已安装的 iPhone（Vision）或 Android（本地 OCR）App 里使用，或先把文字粘贴到这里。'
     toast(nativeNote.value)
     return
   }
@@ -173,7 +184,7 @@ onMounted(() => {
   cap()
   window.addEventListener('baby-smart', onSmartEvent as EventListener)
   if (!isNative.value) {
-    nativeNote.value = '语音和截图识别需要在手机 App 里使用。这里可以先粘贴或输入文字做解析预览。'
+    nativeNote.value = '语音和截图识别需要 iPhone / Android 安装包里的系统能力。这里可以先粘贴或输入文字做解析预览。'
   }
 })
 onUnmounted(() => {
@@ -208,7 +219,7 @@ onUnmounted(() => {
       </div>
 
       <div v-else-if="tab === 'voice'" class="smart-pane">
-        <p class="catchup-lead">优先使用系统语音识别转成中文，再走同一套本地解析。部分系统语音引擎可能需要网络，但解析本身不会把记录送到我们的云或第三方大模型。</p>
+        <p class="catchup-lead">优先使用系统语音识别转成中文（iPhone：Speech，可离线则优先本地；Android：系统语音引擎），再走同一套本地解析。部分设备可能需要联网识别，但解析本身不会把记录送到我们的云或第三方大模型。</p>
         <div class="title-action-row">
           <am-button v-if="!listening" color="primary" @click="startVoice">
             <template #icon><component :is="iconNode(UiIcons.smart, 16)" /></template>
@@ -222,7 +233,7 @@ onUnmounted(() => {
       </div>
 
       <div v-else class="smart-pane">
-        <p class="catchup-lead">从相册选择微信截图，用手机本地 OCR 识别文字。看不清时可以改字或改用粘贴。</p>
+        <p class="catchup-lead">从相册选择微信截图，用系统本地识字（iPhone：Vision；Android：ML Kit 中文）识别文字。看不清时可以改字或改用粘贴。</p>
         <label class="action-cell action-cell-wide">
           <span class="action-ico" style="color:#3E9E6F"><component :is="iconNode(UiIcons.ocr, 22)" /></span>
           <span class="action-label">{{ ocrBusy ? '正在识别…' : '选择截图' }}</span>
