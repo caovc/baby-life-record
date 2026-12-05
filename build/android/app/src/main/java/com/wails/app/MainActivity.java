@@ -147,10 +147,11 @@ public class MainActivity extends AppCompatActivity {
         View root = findViewById(R.id.main_container);
         if (root == null) return;
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            // System bars + cutout only. Do NOT fold IME into --sab or the HTML
+            // tab bar grows with the keyboard. Edge-to-edge WebView; CSS owns padding.
             Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars()
-                            | WindowInsetsCompat.Type.displayCutout()
-                            | WindowInsetsCompat.Type.ime());
+                            | WindowInsetsCompat.Type.displayCutout());
             float density = getResources().getDisplayMetrics().density;
             if (density <= 0f) density = 1f;
             lastSat = bars.top / density;
@@ -171,7 +172,12 @@ public class MainActivity extends AppCompatActivity {
                         + "r.style.setProperty('--sat','%.2fpx');"
                         + "r.style.setProperty('--sab','%.2fpx');"
                         + "r.style.setProperty('--sal','%.2fpx');"
-                        + "r.style.setProperty('--sar','%.2fpx');})();",
+                        + "r.style.setProperty('--sar','%.2fpx');"
+                        + "r.setAttribute('data-safe-area','android-native');"
+                        + "try{window.dispatchEvent(new CustomEvent('baby-safe-area',"
+                        + "{detail:{top:%.2f,bottom:%.2f,left:%.2f,right:%.2f,source:'android'}}));}"
+                        + "catch(e){}})();",
+                lastSat, lastSab, lastSal, lastSar,
                 lastSat, lastSab, lastSal, lastSar);
         webView.post(() -> webView.evaluateJavascript(js, null));
     }

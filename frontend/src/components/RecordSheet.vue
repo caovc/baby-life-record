@@ -188,6 +188,7 @@ const currentVaccine = computed(() => {
     placement="bottom"
     round
     closable
+    :safe-area="true"
     :destroy-on-hidden="true"
     @update:open="onOpenUpdate"
   >

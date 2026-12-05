@@ -102,7 +102,7 @@ const themeConfig = {
           <am-tab-bar
             v-model:active-key="tab"
             :items="tabItems"
-            fixed
+            :fixed="false"
             :placeholder="false"
             :safe-area="false"
           />

@@ -2,7 +2,7 @@
 
 家庭用的宝宝生活记录 App，界面是「薄荷庭院」风格（主色 `#4CAF7D`）。技术栈为 [Wails](https://wails.io) v3.1 + Vue 3 + [Ant Design Mobile](https://antdv-next.github.io/mobile/)（`@antdv-next/mobile`）。
 
-当前版本 **0.3.4**（`versionCode` 8），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
+当前版本 **0.3.5**（`versionCode` 9），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
 
 ## 功能
 
@@ -17,6 +17,7 @@
 - 导出：Excel 或 CSV，真机先存到系统「下载」再打开分享菜单；不含密码和备份口令，导出的表可以再导回来
 - 智能记录：语音（系统语音识别）、截图（端侧中文 OCR）或粘贴，本地解析日期/时间/类型/用量，预览修改后再保存。不会把记录送到云端大模型
 - 界面圆角统一：按钮 / 输入框 / 卡片 / 标签使用同一套半径档位，避免「胶囊主按钮 + 方框小按钮」混用
+- 全面屏适配：刘海 / Dynamic Island / Home 条 / 安卓手势与三键导航；tab 栏背景铺到屏幕底，图标与 FAB 让开安全区
 - 本地通知（喂奶/睡眠等）；部分国产系统可能还需允许自启动并关闭电池优化
 
 数据存在本机 SQLite，不再用 `localStorage` 做主存储。
@@ -25,7 +26,7 @@
 
 安装包和源码包在 [Releases](https://github.com/caovc/baby-life-record/releases) 下载，不会放进 Git 仓库。
 
-- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.4.apk`。0.3.4 在 0.3.3 功能之上统一了全 App 圆角；因内置离线中文 OCR，体积约 33MB。
+- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.5.apk`。0.3.5 修了 iOS/Android 全面屏安全区：tab 栏背景贴屏幕底、图标让开 Home/手势条，FAB 与内容不再被挡；因内置离线中文 OCR，体积约 33MB。
 - **TrollStore tipa**：不需要苹果开发者证书。用 TrollStore 在支持的系统上打开安装。公开资料大致为 iOS 14.0b2–16.6.1、16.7 RC、17.0；16.7.x 除该 RC 以及 17.0.1 以上一般不行。请以 [TrollStore](https://github.com/opa334/TrollStore) 说明为准。
 
 ## GitHub Actions

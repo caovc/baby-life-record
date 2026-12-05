@@ -5,10 +5,22 @@
   --text: #1F2E26;
   --text-2: #7D8F85;
   --line: #E4EEE7;
+
+  /* Native hosts overwrite these (Android WindowInsets / iOS UIKit). Defaults 0 for desktop preview. */
   --sat: 0px;
   --sab: 0px;
   --sal: 0px;
   --sar: 0px;
+
+  /* Single source for chrome padding: never sum env() and --sa* (avoids double inset). */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--sat, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--sar, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--sab, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--sal, 0px));
+
+  /* Tab bar content height (antd default ~50); used for main/FAB clearance. */
+  --tabbar-h: 50px;
+  --fab-clearance: 148px; /* tabbar(~50) + fab(~52) + gaps; keeps 今日记录 above FAB */
 
   /* Unified radius tokens — keep in sync with App.vue ConfigProvider */
   --radius-xs: 4px;   /* code / micro */
@@ -41,18 +53,25 @@ body {
   max-width: 480px;
   margin: 0 auto;
   background: var(--bg);
-  padding-top: max(env(safe-area-inset-top, 0px), var(--sat, 0px));
-  padding-left: max(env(safe-area-inset-left, 0px), var(--sal, 0px));
-  padding-right: max(env(safe-area-inset-right, 0px), var(--sar, 0px));
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  /* Bottom chrome (tab bar) owns --safe-bottom; do not pad the shell itself. */
 }
 
 .app-main {
-  padding: 12px 12px calc(108px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+  padding: 12px 12px calc(108px + var(--safe-bottom));
 }
 .app-main-fab {
-  padding-bottom: calc(132px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+  padding-bottom: calc(var(--fab-clearance) + var(--safe-bottom));
 }
 
+/*
+  Tab bar pinned to the PHYSICAL bottom:
+  - wrap is position:fixed; bottom:0 so BACKGROUND paints into the Home/gesture inset
+  - padding-bottom lifts only the icons/labels (am-tab-bar must NOT be fixed, or it
+    escapes this padding and sits on the Home Indicator)
+*/
 .tabbar-wrap {
   position: fixed;
   left: 0;
@@ -61,11 +80,20 @@ body {
   z-index: 50;
   display: flex;
   justify-content: center;
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--sab, 0px));
+  padding-bottom: var(--safe-bottom);
   background: #fff;
   border-top: 1px solid var(--line);
+  /* Ensure the white chrome continues under the home indicator even if children shrink. */
+  box-sizing: border-box;
 }
 .tabbar-wrap > * { width: 100%; max-width: 480px; }
+.tabbar-wrap .am-tab-bar-content {
+  /* In-flow inside the wrap (App.vue sets :fixed="false"). */
+  position: relative !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+}
 
 .page { display: flex; flex-direction: column; gap: 12px; }
 
@@ -127,7 +155,7 @@ body {
 .chart-svg { width: 100%; overflow: hidden; }
 .boot-mask { padding: 48px 16px; text-align: center; color: var(--text-2); font-size: 14px; }
 
-.sheet-body { padding: 16px 16px calc(16px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px))); max-height: 78vh; overflow-y: auto; }
+.sheet-body { padding: 16px 16px calc(16px + var(--safe-bottom)); max-height: 78vh; overflow-y: auto; }
 .sheet-title { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
 
 .mono-ico, .am-tab-bar .anticon { font-size: 20px; }
@@ -140,6 +168,7 @@ html {
   font-size: 100%;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scroll-padding-bottom: calc(var(--fab-clearance) + var(--safe-bottom));
 }
 html, body, #app {
   overflow-x: hidden;
@@ -181,7 +210,10 @@ html, body, #app {
 /* Landscape: keep the same column, don't blow the tab bar. */
 @media (orientation: landscape) {
   .app-main {
-    padding-bottom: calc(72px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+    padding-bottom: calc(72px + var(--safe-bottom));
+  }
+  .app-main-fab {
+    padding-bottom: calc(96px + var(--safe-bottom));
   }
   .sheet-body { max-height: 70vh; }
 }
@@ -208,7 +240,7 @@ html, body, #app {
   background: var(--bg, #F2F9F4);
   display: flex;
   flex-direction: column;
-  padding-top: max(env(safe-area-inset-top, 0px), var(--sat, 0px));
+  padding-top: var(--safe-top);
   overflow: hidden;
 }
 .catchup-bar {
@@ -260,7 +292,7 @@ html, body, #app {
   display: grid;
   grid-template-columns: 1fr 1.4fr;
   gap: 8px;
-  padding: 12px 0 calc(12px + max(env(safe-area-inset-bottom, 0px), var(--sab, 0px)));
+  padding: 12px 0 calc(12px + var(--safe-bottom));
   background: var(--bg, #F2F9F4);
 }
 .timeline-virt { min-height: 0; }
@@ -484,4 +516,42 @@ textarea.am-input {
 .am-popup-panel,
 .sheet-body {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+
+/* ---------- Safe-area: antd helpers that only read env() ----------
+   Fold in --sab/--sat so native-injected insets work when env() is 0
+   (common in Wails WKWebView / some Android WebViews).
+*/
+/* Bottom popups: one safe-bottom on the body; children keep content padding only. */
+.am-popup .am-popup-body {
+  padding-bottom: var(--safe-bottom);
+}
+.am-popup .sheet-body {
+  /* Avoid double-counting --safe-bottom already on .am-popup-body */
+  padding-bottom: 16px;
+}
+.am-popup-safe-area {
+  padding-bottom: var(--safe-bottom) !important;
+}
+.am-action-bar-safe-area {
+  --am-action-bar-safe-area-bottom: var(--safe-bottom);
+}
+.am-tab-bar-safe-area {
+  --am-tab-bar-safe-area-bottom: var(--safe-bottom);
+}
+.am-nav-bar-safe-area {
+  --am-nav-bar-safe-area-top: var(--safe-top);
+}
+.am-safe-area-position-top {
+  padding-top: var(--safe-top);
+}
+.am-safe-area-position-bottom {
+  padding-bottom: var(--safe-bottom);
+}
+
+/* Toast / message: keep clear of home indicator when shown at bottom. */
+.am-toast-mask,
+.am-toast {
+  padding-bottom: max(12px, var(--safe-bottom));
 }
