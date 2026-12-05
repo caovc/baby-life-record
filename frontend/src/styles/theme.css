@@ -591,23 +591,29 @@ textarea.am-input {
   padding-bottom: var(--safe-bottom);
 }
 
-/* Toast: center by default (see store.toast); keep clear of tab bar / home indicator. */
-.am-toast-mask,
-.am-toast {
-  padding-bottom: max(12px, var(--safe-bottom));
-  padding-top: max(12px, var(--safe-top));
-  padding-left: 16px;
-  padding-right: 16px;
-  box-sizing: border-box;
+/* Toast chip hugs the message. .am-toast is the bubble, not a full-screen mask
+   (that is .am-toast-root). Safe-area padding on the bubble was a constant
+   extra height, so a one-line message looked like a tall slab. */
+.am-toast-root.blr-toast {
+  --am-toast-min-width: 0px;
+  --am-toast-max-width: min(86vw, 320px);
+  --am-toast-padding: 10px 14px;
+  --am-toast-border-radius: var(--radius-md);
+  /* Opaque chip. The library mix is 75% black, so a tall bubble showed the row underneath. */
+  --am-toast-bg: #22312a;
 }
-.am-toast.blr-toast .am-toast-main,
-.blr-toast .am-toast-main {
+.am-toast-root.blr-toast .am-toast {
+  width: max-content;
   max-width: min(86vw, 320px);
+  height: auto;
+  min-height: 0;
 }
 .blr-toast-body {
+  display: block;
   max-width: min(86vw, 320px);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   line-height: 1.45;
   text-align: center;
 }
