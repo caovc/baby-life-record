@@ -186,7 +186,7 @@ async function saveCloud() {
     cloudBackupPassword.value = ''
     toast('云设置已保存')
   } catch (e: any) {
-    toast('保存失败：' + (e?.message || e))
+    toast('保存失败，请稍后重试')
   } finally {
     busy.value = ''
   }
@@ -203,7 +203,7 @@ async function backup() {
     toast(res.message || (res.ok ? '备份成功' : '备份失败'))
     await loadCloud()
   } catch (e: any) {
-    toast('备份失败：' + (e?.message || e))
+    toast('备份失败，请稍后重试')
   } finally {
     busy.value = ''
   }
@@ -226,7 +226,7 @@ async function restore() {
     if (res.ok && (res.stateJson || res.StateJSON)) applyCloudState(res.stateJson || res.StateJSON)
     toast(res.message || (res.ok ? '恢复成功' : '恢复失败'))
   } catch (e: any) {
-    toast('恢复失败：' + (e?.message || e))
+    toast('恢复失败，请稍后重试')
   } finally {
     busy.value = ''
   }
@@ -290,7 +290,7 @@ async function onPickImport(ev: Event) {
     importOpen.value = true
     importProgress.value = ''
   } catch (e: any) {
-    toast('无法读取文件：' + (e?.message || e))
+    toast('无法读取文件，请重试')
     importProgress.value = ''
   } finally { importBusy.value = false }
 }
@@ -474,7 +474,7 @@ function typeCountText(counts: Record<string, number>) {
       <am-list-item title="清空全部数据" description="删除本机记录并重新建档" clickable @click="onClear" />
     </am-list>
 
-    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.11 SQLite + 坚果云合并同步</div>
+    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.12 SQLite + 坚果云合并同步</div>
 
     <am-popup :open="editOpen" placement="bottom" round closable :destroy-on-hidden="true" @update:open="v => editOpen = v">
       <div style="padding:16px 16px 24px; max-height:85vh; overflow:auto">

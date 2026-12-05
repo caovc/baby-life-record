@@ -2,7 +2,7 @@
 
 家庭用的宝宝生活记录 App，界面是「薄荷庭院」风格（主色 `#4CAF7D`）。技术栈为 [Wails](https://wails.io) v3.1 + Vue 3 + [Ant Design Mobile](https://antdv-next.github.io/mobile/)（`@antdv-next/mobile`）。
 
-当前版本 **0.3.11**（`versionCode` 15），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
+当前版本 **0.3.12**（`versionCode` 16），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
 
 ## 功能
 
@@ -26,7 +26,7 @@
 
 安装包和源码包在 [Releases](https://github.com/caovc/baby-life-record/releases) 下载，不会放进 Git 仓库。
 
-- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.11.apk`。0.3.11 适配国内厂商语音（vivo/iQOO、小米、华为/荣耀、OPPO/一加/真我）：不再把 `isRecognitionAvailable()` 当硬拒绝，优先 `Settings.Secure.voice_recognition_service` / OEM RecognitionService，再 `ACTION_RECOGNIZE_SPEECH`；文案改为「即将打开系统语音输入」。保留 0.3.5–0.3.10 的安全区、滚动、iOS Speech/Vision、tipa ARC、性能优化。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
+- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.12.apk`。0.3.12 修 iOS 坚果云「立即同步」空库失败（`no app state stored`）与 toast 压住底部列表：存储检测不再依赖安卓专用 `window.wails`/`babyRemind`，空本地可从云端分片恢复，仅成功才更新「上次同步」。保留 0.3.5–0.3.11 的安全区、滚动、iOS Speech/Vision、tipa ARC、性能优化、国内厂商语音。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
 - **TrollStore tipa**：不需要苹果开发者证书。用 TrollStore 在支持的系统上打开安装。公开资料大致为 iOS 14.0b2–16.6.1、16.7 RC、17.0；16.7.x 除该 RC 以及 17.0.1 以上一般不行。请以 [TrollStore](https://github.com/opa334/TrollStore) 说明为准。
 
 ## GitHub Actions

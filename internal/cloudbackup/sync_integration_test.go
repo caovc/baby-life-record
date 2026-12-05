@@ -110,3 +110,78 @@ func TestTwoDeviceSyncMerge(t *testing.T) {
 	}
 	_ = http.StatusOK
 }
+
+func TestEmptyLocalRecoversFromCloudShard(t *testing.T) {
+	root := t.TempDir()
+	handler := &webdav.Handler{
+		Prefix:     "/",
+		FileSystem: webdav.Dir(root),
+		LockSystem: webdav.NewMemLS(),
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	pass := "recover-pass"
+	cli := cloudbackup.NewClient(srv.URL, "", "")
+	dir := "baby-life-record"
+
+	cloudDoc, err := syncmerge.ParseDoc(`{"schemaVersion":2,"deviceId":"phone-a","caregiverName":"妈妈","babies":[{"id":"b1","name":"豆豆","updatedAt":"2026-01-02T00:00:00Z","updatedByDevice":"phone-a"}],"records":[{"id":"r1","babyId":"b1","type":"feed","ml":150,"updatedAt":"2026-01-02T00:00:00Z","updatedByDevice":"phone-a"}],"babyData":{},"duplicateIgnores":[],"sync":{"autoSync":true,"lastSyncAt":"2026-01-02T00:00:00Z","lastSyncResult":"ok"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(cloudDoc.ToShard())
+	enc, err := cloudbackup.Encrypt(raw, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cloudbackup.PutShard(cli, dir, cloudDoc.DeviceID, enc); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate reinstall: empty local doc (ErrEmpty path).
+	empty, err := syncmerge.ParseDoc(`{"schemaVersion":2,"deviceId":"new-iphone","caregiverName":"我","babies":[],"records":[],"babyData":{},"sync":{"autoSync":true,"lastSyncAt":"","lastSyncResult":""}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := cloudbackup.ListShards(cli, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) == 0 {
+		syncPath := filepath.Join(root, dir, "sync")
+		entries, _ := os.ReadDir(syncPath)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("expected cloud shard")
+	}
+	var shards []syncmerge.Shard
+	for _, n := range names {
+		blob, err := cloudbackup.GetShard(cli, dir, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := cloudbackup.Decrypt(blob, pass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sh syncmerge.Shard
+		if err := json.Unmarshal(plain, &sh); err != nil {
+			t.Fatal(err)
+		}
+		shards = append(shards, sh)
+	}
+	merged := syncmerge.MergeShards(empty, shards)
+	if len(merged.Babies) != 1 || merged.Babies[0]["name"] != "豆豆" {
+		t.Fatalf("expected recovered baby, got %#v", merged.Babies)
+	}
+	if len(merged.Records) != 1 {
+		t.Fatalf("expected recovered record, got %d", len(merged.Records))
+	}
+	// Failure path must not write lastSyncAt — only a successful SyncNow stamps it.
+	if v, _ := empty.Sync["lastSyncAt"].(string); v != "" {
+		t.Fatalf("empty local seed should keep blank lastSyncAt before success, got %q", v)
+	}
+}

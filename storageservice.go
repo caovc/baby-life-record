@@ -5,6 +5,7 @@ import (
 
 	"github.com/babylife/record/internal/babystore"
 	"github.com/babylife/record/internal/cloudbackup"
+	"github.com/babylife/record/internal/syncflow"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -30,9 +31,9 @@ func (s *StorageService) ensure() error {
 	}
 	s.dataDir = dir
 	st, err := babystore.Open(dir)
-	s.store = st
+	s.store = st // Open may still return a Store for backup/recover paths
 	if err != nil {
-		return nil
+		return err
 	}
 	return nil
 }
@@ -141,7 +142,7 @@ func (s *StorageService) BackupToCloud() (CloudResult, error) {
 	}
 	cfg, err := cloudbackup.LoadSettings(s.dataDir)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("", err)}, nil
 	}
 	if cfg.Username == "" || cfg.AppPassword == "" {
 		return CloudResult{OK: false, Message: "请先填写坚果云账号和第三方应用密码"}, nil
@@ -151,15 +152,15 @@ func (s *StorageService) BackupToCloud() (CloudResult, error) {
 	}
 	raw, err := s.store.LoadState()
 	if err != nil {
-		return CloudResult{OK: false, Message: "读取本地数据失败：" + err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("读取本地数据失败：", err)}, nil
 	}
 	enc, err := cloudbackup.Encrypt([]byte(raw), cfg.BackupPassword)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: "加密备份失败"}, nil
 	}
 	cli := cloudbackup.NewClient(cfg.URL, cfg.Username, cfg.AppPassword)
 	if err := cli.Put(cfg.RemoteDir, cloudbackup.BackupFileName, enc); err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("上传备份失败：", err)}, nil
 	}
 	return CloudResult{OK: true, Message: "已加密备份到云端 /" + cfg.RemoteDir + "/" + cloudbackup.BackupFileName}, nil
 }
@@ -170,7 +171,7 @@ func (s *StorageService) RestoreFromCloud() (CloudResult, error) {
 	}
 	cfg, err := cloudbackup.LoadSettings(s.dataDir)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("", err)}, nil
 	}
 	if cfg.Username == "" || cfg.AppPassword == "" {
 		return CloudResult{OK: false, Message: "请先填写坚果云账号和第三方应用密码"}, nil
@@ -181,14 +182,14 @@ func (s *StorageService) RestoreFromCloud() (CloudResult, error) {
 	cli := cloudbackup.NewClient(cfg.URL, cfg.Username, cfg.AppPassword)
 	blob, err := cli.Get(cfg.RemoteDir, cloudbackup.BackupFileName)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("下载云端备份失败：", err)}, nil
 	}
 	plain, err := cloudbackup.Decrypt(blob, cfg.BackupPassword)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: "解密失败，请确认备份加密口令是否正确"}, nil
 	}
 	if err := s.store.SaveState(string(plain)); err != nil {
-		return CloudResult{OK: false, Message: "写入本地失败：" + err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("写入本地失败：", err)}, nil
 	}
 	return CloudResult{OK: true, Message: "已从云端恢复并写入本地 SQLite", StateJSON: string(plain)}, nil
 }

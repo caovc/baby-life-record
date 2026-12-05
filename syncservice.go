@@ -7,18 +7,20 @@ import (
 	"time"
 
 	"github.com/babylife/record/internal/cloudbackup"
+	"github.com/babylife/record/internal/syncflow"
 	"github.com/babylife/record/internal/syncmerge"
 )
 
 // SyncNow pulls all device shards, merges into local state, then pushes this device's shard.
-// Also keeps writing backup.blr.enc as a full snapshot for older clients / recovery.
-func (s *StorageService) SyncNow() (CloudResult, error) {
+// localStateJSON is an optional in-memory draft used when SQLite has no app_state yet (e.g. iOS
+// reinstall or a session that never Bootstrap'd). Also keeps writing backup.blr.enc.
+func (s *StorageService) SyncNow(localStateJSON string) (CloudResult, error) {
 	if err := s.ensure(); err != nil {
-		return CloudResult{}, err
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("初始化存储失败：", err)}, nil
 	}
 	cfg, err := cloudbackup.LoadSettings(s.dataDir)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("", err)}, nil
 	}
 	if cfg.Username == "" || cfg.AppPassword == "" {
 		return CloudResult{OK: false, Message: "请先填写坚果云账号和第三方应用密码"}, nil
@@ -26,19 +28,18 @@ func (s *StorageService) SyncNow() (CloudResult, error) {
 	if cfg.BackupPassword == "" {
 		return CloudResult{OK: false, Message: "请先设置备份加密口令"}, nil
 	}
-	raw, err := s.store.LoadState()
+
+	raw, loadErr := s.store.LoadState()
+	doc, err := syncflow.ResolveLocalDoc(raw, loadErr, localStateJSON)
 	if err != nil {
-		return CloudResult{OK: false, Message: "读取本地失败：" + err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("读取本地失败：", err)}, nil
 	}
-	doc, err := syncmerge.ParseDoc(raw)
-	if err != nil {
-		return CloudResult{OK: false, Message: "本地状态无效：" + err.Error()}, nil
-	}
+
 	cli := cloudbackup.NewClient(cfg.URL, cfg.Username, cfg.AppPassword)
 
 	names, err := cloudbackup.ListShards(cli, cfg.RemoteDir)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("", err)}, nil
 	}
 
 	var shards []syncmerge.Shard
@@ -53,11 +54,11 @@ func (s *StorageService) SyncNow() (CloudResult, error) {
 		for _, name := range names {
 			blob, gerr := cloudbackup.GetShard(cli, cfg.RemoteDir, name)
 			if gerr != nil {
-				return CloudResult{OK: false, Message: gerr.Error()}, nil
+				return CloudResult{OK: false, Message: syncflow.UserFacingErr("下载云端分片失败：", gerr)}, nil
 			}
 			plain, derr := cloudbackup.DecryptShard(blob, cfg.BackupPassword)
 			if derr != nil {
-				return CloudResult{OK: false, Message: fmt.Sprintf("解密分片 %s 失败：%v", name, derr)}, nil
+				return CloudResult{OK: false, Message: "解密失败，请确认备份加密口令是否正确"}, nil
 			}
 			var sh syncmerge.Shard
 			if err := json.Unmarshal(plain, &sh); err != nil {
@@ -65,11 +66,15 @@ func (s *StorageService) SyncNow() (CloudResult, error) {
 				if d2, e2 := syncmerge.ParseDoc(string(plain)); e2 == nil {
 					sh = d2.ToShard()
 				} else {
-					return CloudResult{OK: false, Message: "分片格式无效：" + name}, nil
+					return CloudResult{OK: false, Message: "云端分片格式无效，请检查备份口令或重新备份"}, nil
 				}
 			}
 			shards = append(shards, sh)
 		}
+	}
+
+	if !syncflow.DocHasContent(doc) && len(shards) == 0 {
+		return CloudResult{OK: false, Message: "本地和云端都没有可同步的档案，请先建档或检查坚果云目录与口令"}, nil
 	}
 
 	merged := syncmerge.MergeShards(doc, shards)
@@ -94,10 +99,10 @@ func (s *StorageService) SyncNow() (CloudResult, error) {
 
 	outJSON, err := merged.ToJSON()
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error()}, nil
+		return CloudResult{OK: false, Message: "合并结果无效"}, nil
 	}
 	if err := s.store.SaveState(outJSON); err != nil {
-		return CloudResult{OK: false, Message: "写入合并结果失败：" + err.Error()}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("写入合并结果失败：", err)}, nil
 	}
 
 	// Push this device shard
@@ -106,10 +111,10 @@ func (s *StorageService) SyncNow() (CloudResult, error) {
 	shardBytes, _ := json.Marshal(shard)
 	enc, err := cloudbackup.EncryptShard(shardBytes, cfg.BackupPassword)
 	if err != nil {
-		return CloudResult{OK: false, Message: err.Error(), StateJSON: outJSON}, nil
+		return CloudResult{OK: false, Message: "加密分片失败"}, nil
 	}
 	if err := cloudbackup.PutShard(cli, cfg.RemoteDir, merged.DeviceID, enc); err != nil {
-		return CloudResult{OK: false, Message: err.Error(), StateJSON: outJSON}, nil
+		return CloudResult{OK: false, Message: syncflow.UserFacingErr("上传本机分片失败：", err), StateJSON: outJSON}, nil
 	}
 	// Also refresh full backup snapshot
 	fullEnc, _ := cloudbackup.Encrypt([]byte(outJSON), cfg.BackupPassword)

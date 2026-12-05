@@ -591,8 +591,23 @@ textarea.am-input {
   padding-bottom: var(--safe-bottom);
 }
 
-/* Toast / message: keep clear of home indicator when shown at bottom. */
+/* Toast: center by default (see store.toast); keep clear of tab bar / home indicator. */
 .am-toast-mask,
 .am-toast {
   padding-bottom: max(12px, var(--safe-bottom));
+  padding-top: max(12px, var(--safe-top));
+  padding-left: 16px;
+  padding-right: 16px;
+  box-sizing: border-box;
+}
+.am-toast.blr-toast .am-toast-main,
+.blr-toast .am-toast-main {
+  max-width: min(86vw, 320px);
+}
+.blr-toast-body {
+  max-width: min(86vw, 320px);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+  text-align: center;
 }

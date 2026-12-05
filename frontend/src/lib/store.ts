@@ -122,16 +122,24 @@ function ensureRecordIndex() {
 }
 
 
+const toastBodyStyle = 'max-width:min(86vw,320px);white-space:pre-wrap;word-break:break-word;line-height:1.45;text-align:center'
+
 export function toast(msg: string) {
-  Toast.show({ content: msg, position: 'bottom' })
+  // Center avoids the bottom tab bar / 导入记录 row; wrap long CN/EN messages.
+  Toast.show({
+    content: h('div', { class: 'blr-toast-body', style: toastBodyStyle }, msg),
+    position: 'center',
+    class: 'blr-toast',
+    maskClickable: true,
+  })
 }
 
 export function toastWithUndo(msg: string, onUndo: () => void) {
   const handler = Toast.show({
-    content: h('div', { style: 'display:flex;align-items:center;gap:16px;justify-content:center' }, [
-      h('span', msg),
+    content: h('div', { class: 'blr-toast-body', style: toastBodyStyle + ';display:flex;align-items:center;gap:16px;justify-content:center' }, [
+      h('span', { style: 'flex:1;min-width:0;white-space:pre-wrap;word-break:break-word' }, msg),
       h('span', {
-        style: 'color:var(--am-color-primary);font-weight:600',
+        style: 'color:var(--am-color-primary);font-weight:600;flex-shrink:0',
         onClick: (e: Event) => {
           e.preventDefault()
           e.stopPropagation()
@@ -140,7 +148,8 @@ export function toastWithUndo(msg: string, onUndo: () => void) {
         },
       }, '撤销'),
     ]),
-    position: 'bottom',
+    position: 'center',
+    class: 'blr-toast',
     duration: 4500,
     maskClickable: true,
   })
@@ -271,21 +280,38 @@ async function loadStorageApi() {
   return storageApi
 }
 
+function applyPreviewFallback(legacy: string, status: string) {
+  if (legacy) {
+    try { applyStateJSON(legacy); storageStatus.value = status || 'preview-legacy-memory' }
+    catch { Object.assign(state, emptyState()); afterApply(); storageStatus.value = 'preview-empty' }
+  } else {
+    Object.assign(state, emptyState()); afterApply(); storageStatus.value = 'preview-empty'
+  }
+}
+
+/** True when a Wails / OEM bridge can carry Call — not Android-only window.wails. */
+function hasNativeBridge(): boolean {
+  const w = window as any
+  if (typeof w?._wails?.invoke === 'function') return true
+  if (typeof w?.wails?.invoke === 'function') return true
+  if (w?.webkit?.messageHandlers?.external) return true
+  if (typeof w?.babyRemind !== 'undefined') return true
+  if (typeof w?.babySmart !== 'undefined') return true
+  return false
+}
+
 export async function initStorage() {
   storageError.value = ''
   const seedJSON = JSON.stringify(emptyState())
   const legacy = localStorage.getItem(LS_KEY) || ''
   const api = await loadStorageApi()
-  const native = typeof (window as any).wails?.invoke === 'function' || typeof (window as any).babyRemind !== 'undefined'
 
-  if (!api || typeof api.Bootstrap !== 'function' || !native) {
+  // Use storage bindings whenever Bootstrap exists. Do NOT gate on Android-only
+  // window.wails / babyRemind — iOS WKWebView talks via webkit.messageHandlers /
+  // window._wails, so that hard check skipped Bootstrap and never wrote SQLite.
+  if (!api || typeof api.Bootstrap !== 'function') {
     usingBackend.value = false
-    if (legacy) {
-      try { applyStateJSON(legacy); storageStatus.value = 'preview-legacy-memory' }
-      catch { Object.assign(state, emptyState()); afterApply(); storageStatus.value = 'preview-empty' }
-    } else {
-      Object.assign(state, emptyState()); afterApply(); storageStatus.value = 'preview-empty'
-    }
+    applyPreviewFallback(legacy, 'preview-legacy-memory')
     storageReady.value = true
     void syncReminders(state)
     return
@@ -315,7 +341,15 @@ export async function initStorage() {
     if (status !== 'corrupt') void syncReminders(state)
     if (state.sync?.autoSync) scheduleSync(1500)
   } catch (e: any) {
-    storageError.value = String(e?.message || e || '存储初始化失败')
+    // Browser UI preview: Call fails with no native bridge — fall back quietly.
+    if (!hasNativeBridge()) {
+      usingBackend.value = false
+      applyPreviewFallback(legacy, 'preview-legacy-memory')
+      storageReady.value = true
+      void syncReminders(state)
+      return
+    }
+    storageError.value = '存储初始化失败'
     storageReady.value = true
   }
 }
@@ -328,7 +362,7 @@ export function save() {
         await storageApi.SaveState(JSON.stringify(state))
       }
     } catch (e: any) {
-      toast('保存失败：' + (e?.message || e))
+      toast('保存失败，请稍后重试')
     }
     void syncReminders(state)
     if (state.sync?.autoSync) scheduleSync(4000)
@@ -342,6 +376,17 @@ function scheduleSync(delay = 3000) {
   syncTimer = window.setTimeout(() => { void syncNow(true) }, delay)
 }
 
+function syncFailMessage(raw: unknown): string {
+  const s = String(raw || '').trim()
+  if (!s) return '同步失败'
+  // Never surface Go English strings like "no app state stored".
+  if (/no app state stored|ErrEmpty|sql:|sqlite|EOF|panic/i.test(s)) {
+    return '同步失败，请稍后重试或检查坚果云设置'
+  }
+  if (/[一-鿿]/.test(s)) return s.startsWith('同步') ? s : s
+  return '同步失败，请稍后重试'
+}
+
 export async function syncNow(silent = false) {
   const api = await loadStorageApi()
   if (!api?.SyncNow) {
@@ -350,16 +395,35 @@ export async function syncNow(silent = false) {
   }
   if (syncBusy.value) return
   syncBusy.value = true
+  // Always hand the in-memory draft to the backend so an empty SQLite (skipped
+  // Bootstrap / reinstall) can still merge instead of failing on ErrEmpty.
+  const localDraft = JSON.stringify(state)
   try {
-    const res = await api.SyncNow()
-    if (res.ok && (res.stateJson || res.StateJSON)) applyCloudState(res.stateJson || res.StateJSON)
-    state.sync.lastSyncAt = new Date().toISOString()
-    state.sync.lastSyncResult = res.ok ? 'ok' : (res.message || 'fail')
-    save()
-    if (!silent) toast(res.message || (res.ok ? '同步完成' : '同步失败'))
+    // Persist first when backend is live so LoadState sees the latest edits.
+    if (usingBackend.value && storageApi) {
+      try { await storageApi.SaveState(localDraft) } catch { /* SyncNow still gets the draft */ }
+    }
+    const res = await api.SyncNow(localDraft)
+    const ok = !!(res?.ok ?? res?.OK)
+    const message = res?.message || res?.Message || ''
+    const stateJson = res?.stateJson || res?.StateJSON || ''
+    if (ok) {
+      if (stateJson) applyCloudState(stateJson)
+      if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
+      state.sync.lastSyncAt = new Date().toISOString()
+      state.sync.lastSyncResult = 'ok'
+      save()
+      if (!silent) toast(message || '同步完成')
+    } else {
+      if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
+      state.sync.lastSyncResult = message || 'fail'
+      // Do NOT bump lastSyncAt on failure (was showing「上次」at the fail time).
+      if (!silent) toast(syncFailMessage(message || '同步失败'))
+    }
   } catch (e: any) {
-    state.sync.lastSyncResult = String(e?.message || e)
-    if (!silent) toast('同步失败：' + state.sync.lastSyncResult)
+    if (!state.sync) state.sync = { autoSync: true, lastSyncAt: '', lastSyncResult: '' }
+    state.sync.lastSyncResult = 'fail'
+    if (!silent) toast(syncFailMessage(e?.message || e))
   } finally {
     syncBusy.value = false
   }

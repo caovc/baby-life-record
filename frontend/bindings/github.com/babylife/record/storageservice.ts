@@ -119,8 +119,9 @@ export function SaveState(stateJSON: string): $CancellablePromise<void> {
 
 /**
  * SyncNow pulls all device shards, merges into local state, then pushes this device's shard.
- * Also keeps writing backup.blr.enc as a full snapshot for older clients / recovery.
+ * localStateJSON is an optional in-memory draft used when SQLite has no app_state yet (e.g. iOS
+ * reinstall or a session that never Bootstrap'd). Also keeps writing backup.blr.enc.
  */
-export function SyncNow(): $CancellablePromise<$models.CloudResult> {
-    return $Call.ByID(3913697769);
+export function SyncNow(localStateJSON: string): $CancellablePromise<$models.CloudResult> {
+    return $Call.ByID(3913697769, localStateJSON);
 }
