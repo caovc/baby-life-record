@@ -45,6 +45,13 @@ export function ExportCSV(): $CancellablePromise<string> {
 }
 
 /**
+ * ExportXLSX returns a base64 xlsx for the current baby (scope=all for every baby).
+ */
+export function ExportXLSX(scope: string): $CancellablePromise<string> {
+    return $Call.ByID(3338638445, scope);
+}
+
+/**
  * GetAvatarDataURL returns data:image/jpeg;base64,... for a content hash.
  */
 export function GetAvatarDataURL(hash: string): $CancellablePromise<$models.AvatarResult> {
@@ -66,8 +73,22 @@ export function LoadState(): $CancellablePromise<string> {
     return $Call.ByID(1965005941);
 }
 
+/**
+ * ParseSmartText runs the local rule parser and returns JSON drafts.
+ */
+export function ParseSmartText(text: string, nowISO: string, defaultDate: string): $CancellablePromise<string> {
+    return $Call.ByID(1170890803, text, nowISO, defaultDate);
+}
+
 export function Ping(): $CancellablePromise<string> {
     return $Call.ByID(620666388);
+}
+
+/**
+ * PreviewImport parses an xlsx/csv (base64) and returns a JSON preview for the current baby.
+ */
+export function PreviewImport(fileBase64: string, fileName: string): $CancellablePromise<string> {
+    return $Call.ByID(3610286853, fileBase64, fileName);
 }
 
 export function ResetDemo(demoJSON: string): $CancellablePromise<babystore$0.BootstrapResult> {

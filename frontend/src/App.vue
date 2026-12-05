@@ -64,7 +64,12 @@ const themeConfig = {
     colorBgLayout: '#F2F9F4',
     colorText: '#1F2E26',
     colorTextSecondary: '#7D8F85',
-    borderRadius: 14,
+    // Radius scale (薄荷庭院): keep soft corners, never mix capsule text buttons with boxy small ones.
+    borderRadius: 12,       // controls / buttons / inputs / segmented
+    borderRadiusXS: 4,      // code chips, tiny badges
+    borderRadiusSM: 10,     // selector chips, tags
+    borderRadiusLG: 14,     // cards, sheets, action cells
+    borderRadiusXL: 16,     // large panels
   },
 }
 </script>

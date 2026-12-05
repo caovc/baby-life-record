@@ -95,13 +95,13 @@ function doIgnore() {
 <template>
   <div class="page timeline-page">
     <div class="day-nav">
-      <am-button fill="none" shape="rounded" aria-label="前一天" @click="prev"><template #icon><LeftOutlined /></template></am-button>
+      <am-button fill="none" shape="circle" aria-label="前一天" @click="prev"><template #icon><LeftOutlined /></template></am-button>
       <button type="button" class="day-title" aria-label="选择日期" @click="calOpen = true">
         <span class="day-title-text">{{ label }}</span>
         <CalendarOutlined class="day-cal-ico" />
       </button>
       <am-button size="small" fill="outline" color="primary" @click="openCatchup(dayStr)">补填</am-button>
-      <am-button fill="none" shape="rounded" aria-label="后一天" :disabled="state.tlDay >= 0" @click="next"><template #icon><RightOutlined /></template></am-button>
+      <am-button fill="none" shape="circle" aria-label="后一天" :disabled="state.tlDay >= 0" @click="next"><template #icon><RightOutlined /></template></am-button>
     </div>
 
     <am-calendar

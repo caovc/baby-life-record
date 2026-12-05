@@ -185,7 +185,7 @@ onUnmounted(() => {
 <template>
   <div class="catchup-page smart-page">
     <header class="catchup-bar">
-      <am-button fill="none" shape="rounded" aria-label="返回" @click="closeSmartRecord()">
+      <am-button fill="none" shape="circle" aria-label="返回" @click="closeSmartRecord()">
         <template #icon><LeftOutlined /></template>
       </am-button>
       <div class="catchup-bar-title">智能记录</div>

@@ -72,11 +72,11 @@ function na(ok: boolean, text: string) {
     <am-segmented v-model:value="viewValue" :options="views" block />
 
     <div v-if="viewValue === 'cal'" class="day-nav" style="margin-top:4px">
-      <am-button fill="none" shape="rounded" @click="shiftMonth(-1)">
+      <am-button fill="none" shape="circle" @click="shiftMonth(-1)">
         <template #icon><LeftOutlined /></template>
       </am-button>
       <div class="day-title">{{ rangeTitle }}</div>
-      <am-button fill="none" shape="rounded" :disabled="calMonth >= todayStr().slice(0, 7)" @click="shiftMonth(1)">
+      <am-button fill="none" shape="circle" :disabled="calMonth >= todayStr().slice(0, 7)" @click="shiftMonth(1)">
         <template #icon><RightOutlined /></template>
       </am-button>
     </div>

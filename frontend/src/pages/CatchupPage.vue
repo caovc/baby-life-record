@@ -149,7 +149,7 @@ function onBack() {
 <template>
   <div class="catchup-page">
     <header class="catchup-bar">
-      <am-button fill="none" shape="rounded" aria-label="返回" @click="onBack">
+      <am-button fill="none" shape="circle" aria-label="返回" @click="onBack">
         <template #icon><LeftOutlined /></template>
       </am-button>
       <div class="catchup-bar-title">补填</div>
