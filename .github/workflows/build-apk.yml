@@ -1,5 +1,8 @@
 name: Build APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
@@ -63,8 +66,10 @@ jobs:
 
       - name: Install Wails
         run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          # The Wails CLI pulls in Linux GUI packages if CGO is on; the CLI itself does not need GTK.
+          CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          wails3 version || wails3 --help >/dev/null
 
       - name: Build fat APK
         run: wails3 task android:package:fat
