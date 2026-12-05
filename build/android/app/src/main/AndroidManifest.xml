@@ -40,6 +40,18 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- CN OEM / iFlytek / Google speech packages (verified names only; Android 11+ visibility) -->
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.iflytek.speechsuite" />
+        <package android:name="com.iflytek.speechcloud" />
+        <package android:name="com.vivo.agent" />
+        <package android:name="com.vivo.assistant" />
+        <package android:name="com.xiaomi.mibrain.speech" />
+        <package android:name="com.miui.voiceassist" />
+        <package android:name="com.coloros.speechassist" />
+        <package android:name="com.coloros.speechassist.engine" />
+        <package android:name="com.heytap.speechassist" />
+        <package android:name="com.huawei.vassistant" />
     </queries>
 
     <application

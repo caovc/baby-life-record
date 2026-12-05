@@ -14,7 +14,7 @@ const nativeNote = ref('')
 const permNote = ref('')
 const drafts = ref<(SmartDraft & { keep: boolean })[]>([])
 const saving = ref(false)
-const nativeCap = ref({ speech: false, ocr: false, speechOnDevice: false, platform: '' as string, speechMode: '' as string })
+const nativeCap = ref({ speech: false, ocr: false, speechOnDevice: false, platform: '' as string, speechMode: '' as string, tryDirect: false })
 
 const tabs = [
   { label: '粘贴', value: 'paste' },
@@ -36,11 +36,12 @@ function cap() {
         speechOnDevice: !!c.speechOnDevice,
         platform: typeof c.platform === 'string' ? c.platform : '',
         speechMode: typeof c.speechMode === 'string' ? c.speechMode : '',
+        tryDirect: !!c.tryDirect,
       }
       return
     } catch { /* ignore */ }
   }
-  nativeCap.value = { speech: false, ocr: false, speechOnDevice: false, platform: '', speechMode: '' }
+  nativeCap.value = { speech: false, ocr: false, speechOnDevice: false, platform: '', speechMode: '', tryDirect: false }
 }
 
 const isNative = computed(() => nativeCap.value.speech || nativeCap.value.ocr || !!(window as any).babySmart)
@@ -103,7 +104,7 @@ async function startVoice() {
   if (!nativeCap.value.speech) {
     if (hasBridge) {
       // Already inside the installed app — do not say "go use the install package".
-      nativeNote.value = '未检测到可用的系统语音识别。请到系统设置里启用「语音识别 / 语音输入」，或改用粘贴、截图。'
+      nativeNote.value = '暂时无法启动语音输入。请到系统设置里启用「语音识别 / 语音输入」，或改用粘贴、截图。'
     } else {
       nativeNote.value = '当前环境没有系统语音识别。请在已安装的 iPhone 或 Android App 里使用，或先用粘贴解析。'
     }
@@ -121,8 +122,8 @@ async function startVoice() {
   } catch { /* start anyway */ }
   if (nativeCap.value.platform === 'ios' && nativeCap.value.speech && !nativeCap.value.speechOnDevice) {
     permNote.value = '当前设备可能不支持离线中文语音，将尝试系统联网识别。转写后的解析仍在本地完成，不会把记录送到我们的云端。'
-  } else if (nativeCap.value.platform === 'android' && nativeCap.value.speechMode === 'system_ui') {
-    permNote.value = '这台手机没有应用内语音识别服务，将打开系统语音输入界面。转写后的解析仍在本地完成。'
+  } else if (nativeCap.value.platform === 'android' && (nativeCap.value.speechMode === 'system_ui' || nativeCap.value.speechMode === 'try_direct' || nativeCap.value.tryDirect)) {
+    permNote.value = '即将打开系统语音输入。转写后的解析仍在本地完成。'
   }
   listening.value = true
   text.value = ''
