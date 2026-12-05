@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { LeftOutlined } from '@antdv-next/icons'
 import { closeSmartRecord } from '../lib/smart'
+import { applySmartEvent, type SmartEventDetail } from '../lib/smartVoiceEvent'
 import { parseSmartText, draftSummary, TYPE_LABELS, type SmartDraft } from '../lib/smartParse'
 import { applySmartDrafts, currentBaby, toast } from '../lib/store'
 import { UiIcons, iconNode } from '../lib/icons'
@@ -64,36 +65,15 @@ async function pasteClipboard() {
 }
 
 function onSmartEvent(ev: Event) {
-  const d = (ev as CustomEvent).detail || {}
-  if (d.type === 'partial' && d.text) text.value = d.text
-  if (d.type === 'final' && d.text) {
-    text.value = d.text
-    listening.value = false
-    runParse(d.text)
-  }
-  if (d.type === 'error') {
-    listening.value = false
-    permNote.value = d.message || '语音识别失败'
-    toast(permNote.value)
-  }
-  if (d.type === 'ocr') {
-    ocrBusy.value = false
-    if (d.text) { text.value = d.text; runParse(d.text, d.date || '') }
-    else { permNote.value = d.message || '没有识别到文字，可以改一下或手动粘贴'; toast(permNote.value) }
-  }
-  if (d.type === 'share-text' && d.text) {
-    tab.value = 'paste'
-    text.value = d.text
-    runParse(d.text)
-  }
-  if (d.type === 'notice' && d.message) {
-    permNote.value = d.message
-  }
-  if (d.type === 'denied') {
-    permNote.value = d.message || '权限被拒绝'
-    listening.value = false
-    ocrBusy.value = false
-  }
+  const d = ((ev as CustomEvent).detail || {}) as SmartEventDetail
+  const effect = applySmartEvent(d)
+  if (effect.text !== undefined) text.value = effect.text
+  if (effect.listening !== undefined) listening.value = effect.listening
+  if (effect.ocrBusy !== undefined) ocrBusy.value = effect.ocrBusy
+  if (effect.permNote !== undefined) permNote.value = effect.permNote
+  if (effect.toast) toast(effect.toast)
+  if (effect.tab) tab.value = effect.tab
+  if (effect.parseText !== undefined) runParse(effect.parseText, effect.parseDate || '')
 }
 
 async function startVoice() {
