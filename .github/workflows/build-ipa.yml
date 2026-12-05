@@ -1,0 +1,100 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Install frontend deps
+        working-directory: frontend
+        run: npm ci
+
+      - name: Check signing secrets
+        id: secrets
+        env:
+          IOS_CERTIFICATE_P12: ${{ secrets.IOS_CERTIFICATE_P12 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IOS_CERTIFICATE_P12}" ] || [ -z "${IOS_PROVISIONING_PROFILE}" ]; then
+            echo "Missing GitHub Actions secrets."
+            echo "Add these in the repo Settings → Secrets and variables → Actions:"
+            echo "  IOS_CERTIFICATE_P12          base64 of the Apple Development .p12"
+            echo "  IOS_CERTIFICATE_PASSWORD     password for that .p12"
+            echo "  IOS_PROVISIONING_PROFILE     base64 of the development .mobileprovision"
+            echo "Optional: IOS_CODESIGN_IDENTITY  e.g. Apple Development: Name (TEAMID)"
+            echo "The provisioning profile must include the iPhone UDID that will install the app."
+            exit 1
+          fi
+
+      - name: Write certificate and profile
+        env:
+          IOS_CERTIFICATE_P12: ${{ secrets.IOS_CERTIFICATE_P12 }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$IOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/signing/dev.p12"
+          printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$RUNNER_TEMP/signing/app.mobileprovision"
+          echo "IOS_P12_PATH=$RUNNER_TEMP/signing/dev.p12" >> "$GITHUB_ENV"
+          echo "PROVISIONING_PROFILE=$RUNNER_TEMP/signing/app.mobileprovision" >> "$GITHUB_ENV"
+
+      - name: Build development IPA
+        env:
+          CODESIGN_IDENTITY: ${{ secrets.IOS_CODESIGN_IDENTITY }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build-ipa-dev-on-mac.sh
+          ./scripts/build-ipa-dev-on-mac.sh
+          ls -lh dist-packages/*.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: baby-life-record-ipa
+          path: dist-packages/baby-life-record-*.ipa
+          if-no-files-found: error
+
+      - name: Attach IPA to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-packages/baby-life-record-*.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
