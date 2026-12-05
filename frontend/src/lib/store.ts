@@ -10,7 +10,7 @@ import {
 } from './utils'
 import { buildVaccineSchedule, vaccineKey } from './vaccines'
 import { syncReminders } from './notifications'
-import { contentKey, findSuspectedDuplicates, isDoubleTap, pairKey } from './duplicates'
+import { contentKey, findSuspectedDuplicates, isDoubleTap, pairKey, summarizeDupDates } from './duplicates'
 import { dedupKey } from './importExport'
 import type { SmartDraft } from './smartParse'
 import {
@@ -1547,6 +1547,15 @@ export function suspectedDupIdSet(): Set<string> {
   const s = new Set<string>()
   for (const p of suspectedPairs()) { s.add(p.a); s.add(p.b) }
   return s
+}
+
+/** Calendar days that contain a suspected pair, newest first. */
+export function suspectedDupDates(): { date: string; count: number }[] {
+  const dateOf = new Map<string, string>()
+  for (const r of state.records) {
+    if (!r.deleted && r.date) dateOf.set(r.id, r.date)
+  }
+  return summarizeDupDates(suspectedPairs(), id => dateOf.get(id))
 }
 
 export function mergeDuplicatePair(keepId: string, dropId: string) {

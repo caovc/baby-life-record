@@ -117,7 +117,9 @@ type SuspectedDuplicatePair struct {
 	B string
 }
 
-// FindSuspectedDuplicates finds pairs with different UUIDs, same baby/type/content, time within windowMin.
+// FindSuspectedDuplicates finds pairs with different UUIDs, same baby/type/content,
+// the same calendar day, and time within windowMin.
+// A similar record on another day is not a suspected duplicate.
 // Sleep requires both start and end within window when both ends exist; diary only exact text (already in ContentKey).
 // ignoreKeys is a set of "uuidA|uuidB" with sorted ids.
 func FindSuspectedDuplicates(records []map[string]any, windowMin float64, ignoreKeys map[string]bool) []SuspectedDuplicatePair {
@@ -144,6 +146,9 @@ func FindSuspectedDuplicates(records []map[string]any, windowMin float64, ignore
 				continue
 			}
 			if ContentKey(a) != ContentKey(b) {
+				continue
+			}
+			if str(a["date"]) == "" || str(a["date"]) != str(b["date"]) {
 				continue
 			}
 			typ := str(a["type"])

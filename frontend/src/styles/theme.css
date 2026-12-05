@@ -338,6 +338,20 @@ html {
   padding: 12px 0 calc(12px + var(--safe-bottom));
   background: var(--bg, #F2F9F4);
 }
+.dup-notice { cursor: pointer; }
+.dup-date-link {
+  appearance: none;
+  border: 0;
+  margin: 0 8px 0 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 .timeline-virt { min-height: 0; }
 .record-virt-list { width: 100%; }
 /* Timeline sits on the page, not inside a white card. Match the page color

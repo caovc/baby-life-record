@@ -3,13 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   state, todayStats, recTitle, openSheet, openEdit, homeSinceText, dueVaccine,
   babyName, babyAge, babyInitial, babyColor, recsOf, currentSleeping, currentBaby,
-  activeBabies, switchBaby, suspectedPairs, currentVaccines,
+  activeBabies, switchBaby, suspectedDupDates, currentVaccines,
   babyAvatarSrc, ensureAvatarURL,
 } from '../lib/store'
 import { openCatchup } from '../lib/catchup'
 import { displayName, displayInitial } from '../lib/types'
 import { EDITABLE, QUICK_ACTIONS, MORE_ACTIONS } from '../lib/types'
-import { durHM, todayStr } from '../lib/utils'
+import { dateLabel, dayOffsetFromToday, durHM, todayStr } from '../lib/utils'
 import RecordVirtList from '../components/RecordVirtList.vue'
 import ActionGrid from '../components/ActionGrid.vue'
 
@@ -21,7 +21,11 @@ const recent = computed(() => recsOf(todayStr()).slice().sort((a, b) => b.time.l
 const hasToday = computed(() => recsOf(todayStr()).length > 0)
 const sleeping = computed(() => currentSleeping())
 const due = computed(() => dueVaccine.value)
-const dupCount = computed(() => suspectedPairs().length)
+const dupDates = computed(() => suspectedDupDates())
+function goDup(ds: string) {
+  state.tlDay = Math.min(0, dayOffsetFromToday(ds))
+  emit('goto', 'timeline')
+}
 const sinceText = computed(() => homeSinceText())
 const babies = computed(() => activeBabies())
 
@@ -73,8 +77,26 @@ watch(babies, (list) => { for (const b of list) void ensureAvatarURL(b.avatarHas
       </div>
     </am-card>
 
-    <am-notice-bar v-if="dupCount" color="warning" wrap :closeable="false" @click="emit('goto', 'timeline')">
-      有 {{ dupCount }} 组疑似重复记录，去时间线处理
+    <am-notice-bar
+      v-if="dupDates.length === 1"
+      class="dup-notice"
+      color="warning"
+      wrap
+      :closeable="false"
+      @click="goDup(dupDates[0].date)"
+    >
+      <strong>{{ dupDates[0].date === todayStr() ? '今天' : dateLabel(dupDates[0].date) }}</strong>
+      有 {{ dupDates[0].count }} 组疑似重复，点此查看
+    </am-notice-bar>
+    <am-notice-bar v-else-if="dupDates.length" color="warning" wrap :closeable="false">
+      疑似重复：
+      <button
+        v-for="d in dupDates"
+        :key="d.date"
+        type="button"
+        class="dup-date-link"
+        @click="goDup(d.date)"
+      >{{ d.date === todayStr() ? '今天' : dateLabel(d.date) }}（{{ d.count }}组）</button>
     </am-notice-bar>
 
     <am-notice-bar v-if="sleeping" color="info" wrap :closeable="false" @click="openSheet('sleep')">
