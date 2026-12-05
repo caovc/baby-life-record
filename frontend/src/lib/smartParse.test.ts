@@ -92,6 +92,54 @@ function run() {
   ds = parseSmartText('下午三点喂了150毫升奶粉，一点换尿布', now)
   assert(ds.length === 2 && ds[0].time === '15:00' && ds[1].type === 'diaper' && ds[1].time === '13:00', 'carry yidian ' + (ds[1] && ds[1].time))
 
+  ds = parseSmartText('下午三点奶粉150', now)
+  assert(ds.length === 1 && ds[0].type === 'feed' && ds[0].time === '15:00' && ds[0].fields.ml === 150 && ds[0].fields.mode === '瓶喂', 'bare ml ' + JSON.stringify(ds[0]))
+  assert(ds[0].inferred.includes('奶量') && !ds[0].inferred.includes('时间'), 'bare ml inferred')
+
+  ds = parseSmartText('8点瓶喂120', now)
+  assert(ds[0].time === '08:00' && ds[0].fields.ml === 120, 'bare bottle ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('亲喂10', now)
+  assert(ds[0].fields.mode === '亲喂' && ds[0].fields.minutes === 10 && ds[0].inferred.includes('时长'), 'bare minutes ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('15:26 母乳10', now)
+  assert(ds[0].time === '15:26' && ds[0].fields.minutes === 10 && ds[0].fields.ml == null, 'clock not minutes ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('下午3点10分亲喂15', now)
+  assert(ds[0].time === '15:10' && ds[0].fields.minutes === 15, 'clock 10分 is not duration ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('喂了一百五十奶粉', now)
+  assert(ds[0].fields.ml === 150 && ds[0].inferred.includes('奶量'), 'cn ml ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('亲喂二十', now)
+  assert(ds[0].fields.minutes === 20 && ds[0].inferred.includes('时长'), 'cn minutes ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('中午12点辅食南瓜泥30', now)
+  assert(ds[0].type === 'food' && ds[0].time === '12:00' && ds[0].fields.grams === 30 && ds[0].fields.food === '南瓜泥', 'bare grams ' + JSON.stringify(ds[0]))
+  assert(ds[0].inferred.includes('克数'), 'grams inferred')
+
+  ds = parseSmartText('吸奶40', now)
+  assert(ds[0].type === 'pump' && ds[0].fields.ml === 40 && ds[0].inferred.includes('奶量'), 'bare pump ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('吸奶40 10分钟', now)
+  assert(ds[0].fields.ml === 40 && ds[0].fields.minutes === 10, 'pump both ' + JSON.stringify(ds[0].fields))
+
+  ds = parseSmartText('洗澡15', now)
+  assert(ds[0].type === 'bath' && ds[0].fields.minutes === 15, 'bare bath ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('睡了2小时', now)
+  assert(ds[0].type === 'sleep' && ds[0].fields.minutes === 120 && !ds[0].inferred.includes('时长'), 'hours ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('散步20', now)
+  assert(ds[0].type === 'activity' && ds[0].fields.minutes === 20 && ds[0].fields.scene === '散步', 'bare activity ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('体温37', now)
+  assert(ds[0].type === 'temp' && ds[0].fields.celsius === 37, 'bare temp ' + JSON.stringify(ds[0]))
+
+  ds = parseSmartText('昨天晚上9点给了伊可新1', now)
+  assert(ds[0].type === 'medicine' && ds[0].time === '21:00' && ds[0].fields.name === '伊可新' && ds[0].fields.dose === '1', 'bare dose ' + JSON.stringify(ds[0]))
+  assert(ds[0].inferred.includes('剂量'), 'dose inferred')
+
   console.log('smartParse tests passed')
 }
 
