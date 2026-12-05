@@ -261,6 +261,11 @@ html {
   .sheet-body { max-height: 70vh; }
 }
 
+/* Timeline list runs to the tab bar. The + button floats over the rows. */
+.app-main-fab:has(.timeline-page) {
+  padding-bottom: 16px;
+}
+
 /* Large-font users: let text wrap instead of overflowing buttons / bars. */
 .page .am-button,
 .tabbar-wrap .am-tab-bar-item {
