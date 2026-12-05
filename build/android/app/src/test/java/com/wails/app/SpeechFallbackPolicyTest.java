@@ -36,6 +36,7 @@ public final class SpeechFallbackPolicyTest {
         blankPrimaryFallsThrough();
         emptyFinalCarriesChineseMessage();
         cancelledIsAnError();
+        fastSystemUiCloseIsNotAUserCancel();
         if (failed > 0) {
             System.err.println(failed + " assertion(s) failed");
             System.exit(1);
@@ -339,6 +340,19 @@ public final class SpeechFallbackPolicyTest {
         check(cancelled.type.equals("error"), "cancel is an error");
         check(cancelled.text.isEmpty(), "cancel has no transcript");
         check(cancelled.message.equals(SpeechFallbackPolicy.CANCELLED_MESSAGE), "cancel copy");
+    }
+
+    private static void fastSystemUiCloseIsNotAUserCancel() {
+        SpeechFallbackPolicy.Emitted bounced = SpeechFallbackPolicy.fromSystemUiResult(false, "", 80L);
+        check(bounced.type.equals("error"), "instant close is an error");
+        check(bounced.message.equals(SpeechFallbackPolicy.SYSTEM_UI_CLOSED_MESSAGE),
+                "instant close is not 'you cancelled'");
+        SpeechFallbackPolicy.Emitted user = SpeechFallbackPolicy.fromSystemUiResult(false, "ignored", 2000L);
+        check(user.message.equals(SpeechFallbackPolicy.CANCELLED_MESSAGE),
+                "a later dismiss is still a user cancel");
+        SpeechFallbackPolicy.Emitted heard = SpeechFallbackPolicy.fromSystemUiResult(true, "喂了150毫升", 3000L);
+        check(heard.type.equals("final") && heard.text.equals("喂了150毫升"),
+                "a real system-ui transcript is kept");
     }
 
     private static void check(boolean condition, String message) {

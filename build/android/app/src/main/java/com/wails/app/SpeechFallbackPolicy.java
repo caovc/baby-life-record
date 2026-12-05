@@ -36,6 +36,10 @@ public final class SpeechFallbackPolicy {
     public static final String FALLBACK_NOTICE = "即将打开系统语音输入。";
     public static final String EMPTY_RESULT_MESSAGE = "没有听清，请再试一次或改用粘贴。";
     public static final String CANCELLED_MESSAGE = "已取消语音输入。可以说完后再试，或改用粘贴。";
+    /** The system voice activity finished before a person could have dismissed it. */
+    public static final String SYSTEM_UI_CLOSED_MESSAGE = "系统语音界面没有打开。请到系统设置里确认语音识别可用，或改用粘贴。";
+    /** Faster than this is the framework closing the screen, not the person tapping 取消. */
+    public static final long FAST_SYSTEM_UI_MS = 600L;
 
     public enum Action {
         /** Destroy the in-app recognizer and open ACTION_RECOGNIZE_SPEECH. */
@@ -143,6 +147,18 @@ public final class SpeechFallbackPolicy {
         String trimmed = text == null ? "" : text.trim();
         if (trimmed.isEmpty()) return new Emitted("final", "", EMPTY_RESULT_MESSAGE);
         return new Emitted("final", trimmed, "");
+    }
+
+    /**
+     * System voice UI result. A cancel that arrives before the screen could
+     * have been shown is the OEM closing it (singleTask host, or a recognizer
+     * activity that refuses the intent), not the person tapping 取消.
+     */
+    public static Emitted fromSystemUiResult(boolean resultOk, String text, long elapsedMs) {
+        if (!resultOk && elapsedMs >= 0 && elapsedMs < FAST_SYSTEM_UI_MS) {
+            return new Emitted("error", "", SYSTEM_UI_CLOSED_MESSAGE);
+        }
+        return fromRecognizedText(resultOk, text);
     }
 
     public static String speechError(int error) {

@@ -85,6 +85,15 @@
             </intent-filter>
         </activity>
 
+        <!-- standard, not singleTask: the speech result must come back here. -->
+        <activity
+            android:name=".SpeechPromptActivity"
+            android:exported="false"
+            android:launchMode="standard"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
