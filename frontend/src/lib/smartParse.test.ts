@@ -48,6 +48,50 @@ function run() {
   assert(ds[0].date === '2026-12-01' && ds[0].inferred.includes('日期') && ds[0].fields.ml === 190, 'default date')
 
   assert(parseSmartText('   ', now).length === 0, 'empty')
+
+  ds = parseSmartText('15:26 母乳10分钟\n16:00 换尿布', now)
+  assert(ds.length === 2, 'newline count ' + ds.length)
+  assert(ds[0].type === 'feed' && ds[0].time === '15:26' && ds[0].fields.minutes === 10, 'newline feed')
+  assert(ds[1].type === 'diaper' && ds[1].time === '16:00', 'newline diaper')
+
+  ds = parseSmartText('妈妈 15:26\n母乳10分钟\n\n妈妈 16:00\n换尿布\n\n妈妈 16:30\n体温37.2', now)
+  assert(ds.length === 3, 'wechat count ' + ds.length + ' ' + JSON.stringify(ds.map(d => d.type + d.time)))
+  assert(ds[0].type === 'feed' && ds[0].time === '15:26' && ds[0].fields.mode === '亲喂' && ds[0].fields.minutes === 10, 'wechat feed')
+  assert(ds[1].type === 'diaper' && ds[1].time === '16:00' && ds[1].fields.kind === '尿', 'wechat diaper')
+  assert(ds[2].type === 'temp' && ds[2].time === '16:30' && ds[2].fields.celsius === 37.2, 'wechat temp')
+
+  ds = parseSmartText('15:26 母乳10分钟 16:00 换尿布 16:30 体温37.2', now)
+  assert(ds.length === 3, 'ocr count ' + ds.length + ' ' + JSON.stringify(ds.map(d => [d.type, d.time])))
+  assert(ds[0].type === 'feed' && ds[0].time === '15:26', 'ocr feed')
+  assert(ds[1].type === 'diaper' && ds[1].time === '16:00', 'ocr diaper')
+  assert(ds[2].type === 'temp' && ds[2].time === '16:30' && ds[2].fields.celsius === 37.2, 'ocr temp')
+
+  ds = parseSmartText('1. 15:26 母乳10分钟 2. 16:00换尿布', now)
+  assert(ds.length === 2 && ds[0].type === 'feed' && ds[0].time === '15:26' && ds[1].type === 'diaper' && ds[1].time === '16:00', 'numbered ' + JSON.stringify(ds.map(d => d.type + d.time)))
+
+  ds = parseSmartText('①15:26母乳10分钟②16:00换尿布', now)
+  assert(ds.length === 2 && ds[0].type === 'feed' && ds[1].type === 'diaper' && ds[1].time === '16:00', 'circled ' + ds.length)
+
+  ds = parseSmartText('下午三点喂了150毫升奶粉然后四点换尿布', now)
+  assert(ds.length === 2, 'then count ' + ds.length)
+  assert(ds[0].type === 'feed' && ds[0].time === '15:00' && ds[0].fields.ml === 150, 'then feed')
+  assert(ds[1].type === 'diaper' && ds[1].time === '16:00', 'then diaper ' + ds[1].time)
+
+  ds = parseSmartText('15:00喂了120毫升奶粉然后16:10换尿布然后16:40洗澡', now)
+  assert(ds.length === 3 && ds[0].type === 'feed' && ds[1].type === 'diaper' && ds[2].type === 'bath', 'then three ' + ds.map(d => d.type).join(','))
+  assert(ds[0].time === '15:00' && ds[1].time === '16:10' && ds[2].time === '16:40', 'then three times')
+
+  ds = parseSmartText('昨天下午三点喂了150毫升奶粉', now)
+  assert(ds.length === 1 && ds[0].type === 'feed' && ds[0].time === '15:00', 'single still one')
+
+  assert(parseSmartText('今天天气真好，出去玩啦', now).length === 0, 'junk cn')
+  assert(parseSmartText('hello 123 随便写写', now).length === 0, 'junk ascii')
+  assert(parseSmartText('刚才吐奶了一点', now).length === 1, 'yidian still one')
+  ds = parseSmartText('吐奶了一点', now)
+  assert(ds.length === 1 && ds[0].type === 'spit' && ds[0].time === '14:30' && ds[0].fields.amount === '少', 'yidian amount ' + JSON.stringify(ds[0]))
+  ds = parseSmartText('下午三点喂了150毫升奶粉，一点换尿布', now)
+  assert(ds.length === 2 && ds[0].time === '15:00' && ds[1].type === 'diaper' && ds[1].time === '13:00', 'carry yidian ' + (ds[1] && ds[1].time))
+
   console.log('smartParse tests passed')
 }
 

@@ -72,6 +72,67 @@ function detectType(s: string): { typ: string; key: string } | null {
   return typ ? { typ, key: best } : null
 }
 
+const PERIOD_WORD = '凌晨|早晨|早上|上午|中午|下午|傍晚|晚上|夜间|夜里'
+const CN_NUM = '[零〇一二两三四五六七八九十]{1,3}'
+const CLOCK_SRC =
+  `(?:(?:${PERIOD_WORD})\\s*)?(?:\\d{1,2}|${CN_NUM})\\s*(?:[:：]\\s*\\d{2}|点(?:\\s*半|\\s*(?:\\d{1,2}|${CN_NUM})\\s*分)?|时(?:\\s*半|\\s*(?:\\d{1,2}|${CN_NUM})\\s*分)?)`
+
+function preprocessSmartText(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/[\r\u2028\u2029]/g, '\n')
+    .replace(/[\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]/g, ' ')
+    .replace(/[\uFF10-\uFF19]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFF10 + 48))
+    .replace(/\uFF1A/g, ':')
+    .replace(/\t/g, '\n')
+}
+
+function isDateHint(s: string): boolean {
+  return /今天|今日|昨天|昨日|前天|大前天|星期|礼拜|周[一二三四五六日天]|\d{1,2}月\d{1,2}|20\d{2}/.test(s)
+}
+
+function periodIn(s: string): string {
+  const m = s.match(new RegExp(PERIOD_WORD))
+  return m ? m[0] : ''
+}
+
+/** "了一点" / "有一点" is an amount, not 1:00. */
+function stripAmountYidian(s: string): string {
+  return s.replace(/[了有]\s*一\s*点/g, m => m.trim().charAt(0))
+}
+
+function isWeakYidian(s: string, index: number, len: number): boolean {
+  const raw = s.slice(index, index + len).replace(/\s/g, '')
+  if (raw !== '一点' && raw !== '1点') return false
+  const prev = s.slice(Math.max(0, index - 4), index)
+  return !new RegExp(PERIOD_WORD).test(prev)
+}
+
+function findClocks(s: string): { index: number; len: number }[] {
+  const re = new RegExp(CLOCK_SRC, 'g')
+  const out: { index: number; len: number }[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(s))) {
+    if (!m[0]) { re.lastIndex++; continue }
+    if (isWeakYidian(s, m.index, m[0].length)) continue
+    out.push({ index: m.index, len: m[0].length })
+  }
+  return out
+}
+
+function hasClock(s: string): boolean {
+  return findClocks(s).length > 0
+}
+
+function bareHour(seg: string): number | null {
+  if (periodIn(seg) || /刚才|刚刚|现在/.test(seg)) return null
+  const n = stripAmountYidian(normalizeCNTime(seg))
+  const m = n.match(/(?:^|[^\d])(\d{1,2})\s*[:：点时]/)
+  if (!m) return null
+  const h = Number(m[1])
+  return h >= 1 && h <= 11 ? h : null
+}
+
 function splitByTypeShift(s: string): string[] {
   const parts: string[] = []
   let start = 0
@@ -91,15 +152,73 @@ function splitByTypeShift(s: string): string[] {
   return parts.length ? parts : [s]
 }
 
+/** Cut before a later clock when both sides already name a caregiving event. */
+function splitByClockTimes(s: string): string[] {
+  const marks = findClocks(s)
+  if (!marks.length) return [s]
+  const cuts: number[] = []
+  for (let i = 0; i < marks.length; i++) {
+    const start = marks[i].index
+    if (start <= 0) continue
+    const end = i + 1 < marks.length ? marks[i + 1].index : s.length
+    if (detectType(s.slice(0, start)) && detectType(s.slice(start, end))) cuts.push(start)
+  }
+  if (!cuts.length) return [s]
+  const out: string[] = []
+  let prev = 0
+  for (const c of cuts) {
+    const piece = s.slice(prev, c).trim()
+    if (piece) out.push(piece)
+    prev = c
+  }
+  const tail = s.slice(prev).trim()
+  if (tail) out.push(tail)
+  return out.flatMap(splitByClockTimes)
+}
+
+/** WeChat copies often put the clock (and date) on the line above the event. */
+function attachContextLines(parts: string[]): string[] {
+  const out: string[] = []
+  let pending = ''
+  for (const raw of parts) {
+    const p = raw.trim()
+    if (!p) continue
+    if (!detectType(p)) {
+      if (hasClock(p) || isDateHint(p)) pending = pending ? `${pending} ${p}` : p
+      continue
+    }
+    if (pending && ((hasClock(pending) && !hasClock(p)) || (isDateHint(pending) && !isDateHint(p)))) {
+      out.push(`${pending} ${p}`.trim())
+    } else out.push(p)
+    pending = ''
+  }
+  if (pending && out.length) {
+    const last = out[out.length - 1]
+    if ((hasClock(pending) && !hasClock(last)) || (isDateHint(pending) && !isDateHint(last))) {
+      out[out.length - 1] = `${last} ${pending}`.trim()
+    }
+  }
+  return out
+}
+
 function splitSegments(text: string): string[] {
-  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-  const raw = text.split(/[\n]+|[。；;！!]+/)
+  let s = text.replace(/[\u2460-\u2473\u2474-\u2487]/g, '\n')
+  s = s.replace(/(^|[\s\n，,])[（(]\s*\d{1,2}\s*[)）]/g, '$1\n')
+  s = s.replace(/(^|[\s\n，,])(?:\d{1,2}|[一二三四五六七八九十]{1,3})\s*(?:[、)）]|[．.](?!\d))/g, '$1\n')
+  s = s.replace(/然后|接着|随后|之后|后来/g, '\n')
+  const raw = s.split(/[\n]+|[。；;！!]+/)
   const parts: string[] = []
   for (const p of raw) {
     const t = p.trim()
-    if (t) parts.push(...splitByTypeShift(t))
+    if (!t) continue
+    for (const bit of splitByTypeShift(t)) {
+      for (const timed of splitByClockTimes(bit.trim())) {
+        const u = timed.trim()
+        if (u) parts.push(u)
+      }
+    }
   }
-  return parts.length ? parts : [text]
+  return attachContextLines(parts)
 }
 
 function parseDate(s: string, now: Date, defaultDate: string): { date: string; explicit: boolean } | null {
@@ -131,8 +250,8 @@ function applyPeriod(h: number, period: string): number {
 }
 
 function parseTime(s: string, now: Date): { time: string; explicit: boolean } | null {
-  s = normalizeCNTime(s)
   if (s.includes('刚才') || s.includes('刚刚') || s.includes('现在')) return { time: hm(now), explicit: true }
+  s = normalizeCNTime(stripAmountYidian(s))
   const m = s.match(/(?:(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间))?\s*(\d{1,2})\s*[:：点时](\s*半|(\d{1,2})\s*分?)?/)
   if (m && m[2]) {
     let h = +m[2]
@@ -253,13 +372,14 @@ function fill(d: SmartDraft, seg: string) {
 }
 
 export function parseSmartText(text: string, now = new Date(), defaultDate = ''): SmartDraft[] {
-  text = text.trim()
+  text = preprocessSmartText(text).trim()
   if (!text) return []
   const today = ymd(now)
   if (!defaultDate) defaultDate = today
   const out: SmartDraft[] = []
   let carryDate = ''
   let carryInf = true
+  let carryPeriod = ''
   for (const seg0 of splitSegments(text)) {
     const seg = seg0.trim()
     if (!seg) continue
@@ -270,7 +390,11 @@ export function parseSmartText(text: string, now = new Date(), defaultDate = '')
     if (pd) d.date = pd.date
     else if (carryDate) { d.date = carryDate; if (carryInf) d.inferred.push('日期') }
     else { d.date = defaultDate; d.inferred.push('日期') }
-    const pt = parseTime(seg, now)
+    const ownPeriod = periodIn(seg)
+    let segForTime = seg
+    if (ownPeriod) carryPeriod = ownPeriod
+    else if (carryPeriod && !isDateHint(seg) && bareHour(seg) != null) segForTime = carryPeriod + seg
+    const pt = parseTime(segForTime, now)
     if (pt) d.time = pt.time
     else { d.time = hm(now); d.inferred.push('时间') }
     fill(d, seg)
