@@ -474,7 +474,7 @@ function typeCountText(counts: Record<string, number>) {
       <am-list-item title="清空全部数据" description="删除本机记录并重新建档" clickable @click="onClear" />
     </am-list>
 
-    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.12 SQLite + 坚果云合并同步</div>
+    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.13 SQLite + 坚果云增量同步</div>
 
     <am-popup :open="editOpen" placement="bottom" round closable :destroy-on-hidden="true" @update:open="v => editOpen = v">
       <div style="padding:16px 16px 24px; max-height:85vh; overflow:auto">
