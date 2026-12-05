@@ -31,7 +31,7 @@
 
 ## GitHub Actions
 
-推送到 `main`、打 `v*` 标签或手动 Run workflow 时会自动构建：
+只有推送 `v*` 标签时才会自动构建 APK 和 TIPA。推送到 `main` 或其他分支不会编译：
 
 - **Build APK**：Ubuntu 上执行 `wails3 task android:package:fat`，产物作为 Artifact；打标签时挂到 Release
 - **Build TIPA**：macOS 运行器执行 `scripts/build-tipa-on-mac.sh`（Xcode + `ldid`）。这是在 Mac 上打的真实 tipa；失败时不会上传空包或假包
