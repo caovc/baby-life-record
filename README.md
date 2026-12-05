@@ -1,56 +1,70 @@
 # 宝宝生活记录
 
-Wails v3 + Vue 3 + Ant Design Mobile（`@antdv-next/mobile`）实现的「薄荷庭院」风格宝宝生活记录 App。
+家庭用的宝宝生活记录 App，界面是「薄荷庭院」风格（主色 `#4CAF7D`）。技术栈为 [Wails](https://wails.io) v3.1 + Vue 3 + [Ant Design Mobile](https://antdv-next.github.io/mobile/)（`@antdv-next/mobile`）。
 
-演示宝宝：小满（女，2026-04-03 出生）。数据存在 `localStorage` key `bb_tracker_demo_v1`。
+当前版本 **0.3.3**（`versionCode` 7），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
 
-## 本地运行（前端）
+## 功能
+
+- 多宝宝档案：昵称、头像；记录按宝宝隔离
+- 记录类型：喂奶、睡眠、尿布、便便、辅食、吐奶、体温、用药、洗澡、吸奶、活动、日记、身高体重、疫苗等
+- 首页汇总与快捷入口、悬浮按钮、补填某一天（先草稿再批量保存）
+- 时间线：左右翻日、日历跳转、滑动编辑/删除、虚拟列表
+- 统计与成长：按日/周/月汇总，图表使用 ECharts
+- 疫苗：计划与实际接种日、自定义疫苗、到期提醒
+- 照顾者共享：坚果云 WebDAV，记录先在本地用 scrypt + AES-GCM 加密再上传，按 UUID 合并；邀请文案不含应用密码和备份口令
+- 导入：旧版 App 导出的无表头 xlsx，以及本应用导出的 xlsx / CSV。先预览条数、日期范围、类型和重复，确认后写入当前宝宝，重复不会再写一遍
+- 导出：Excel 或 CSV，真机先存到系统「下载」再打开分享菜单；不含密码和备份口令，导出的表可以再导回来
+- 智能记录：语音（系统语音识别）、截图（端侧中文 OCR）或粘贴，本地解析日期/时间/类型/用量，预览修改后再保存。不会把记录送到云端大模型
+- 本地通知（喂奶/睡眠等）；部分国产系统可能还需允许自启动并关闭电池优化
+
+数据存在本机 SQLite，不再用 `localStorage` 做主存储。
+
+## 安装包
+
+安装包和源码包在 [Releases](https://github.com/caovc/baby-life-record/releases) 下载，不会放进 Git 仓库。
+
+- **APK**：fat 包（`arm64-v8a` + `x86_64`），默认 debug 签名，可测装，不可上架商店。安装：`adb install -r baby-life-record-0.3.3.apk`。0.3.3 因内置离线中文 OCR，体积约 33MB。
+- **TrollStore tipa**：不需要苹果开发者证书。用 TrollStore 在支持的系统上打开安装。公开资料大致为 iOS 14.0b2–16.6.1、16.7 RC、17.0；16.7.x 除该 RC 以及 17.0.1 以上一般不行。请以 [TrollStore](https://github.com/opa334/TrollStore) 说明为准。
+
+## GitHub Actions
+
+推送到 `main`、打 `v*` 标签或手动 Run workflow 时会自动构建：
+
+- **Build APK**：Ubuntu 上执行 `wails3 task android:package:fat`，产物作为 Artifact；打标签时挂到 Release
+- **Build TIPA**：macOS 运行器执行 `scripts/build-tipa-on-mac.sh`（Xcode + `ldid`）。这是在 Mac 上打的真实 tipa；失败时不会上传空包或假包
+
+开发证书打可直接安装的 IPA 工作流仍保留，仅手动触发，需要仓库 Secrets。说明见 [`.github/CI.md`](.github/CI.md)。构建记录：[Actions](https://github.com/caovc/baby-life-record/actions)。
+
+## 本地运行
+
+前端预览：
 
 ```bash
 cd frontend
 npm install
-npm run dev          # Vite 开发服，默认 http://127.0.0.1:9245
-# 或
-npm run build && npm run preview
+npm run dev          # 默认 http://127.0.0.1:9245
 ```
 
-## Wails 桌面 / 移动端
+桌面开发与出包（需 Go 1.26+、Node、[Wails v3](https://wails.io)）：
 
 ```bash
-# 需安装 wails3、Go 1.26+
 wails3 doctor
-wails3 generate bindings
-wails3 dev           # 桌面开发
-wails3 task android:package:fat   # Linux/macOS/Windows → APK
-# iOS / TrollStore tipa（仅 macOS + Xcode + ldid，无需开发者账号）：
-./scripts/build-tipa-on-mac.sh
+wails3 dev
+wails3 task android:package:fat    # APK，Linux / macOS / Windows 均可
 ```
 
-## 安装包
+TrollStore tipa 只能在 macOS + 完整 Xcode + `ldid`（`brew install ldid`）上打：
 
-- APK（已构建）：`dist-packages/baby-life-record-0.1.0.apk`
-  - package: `com.babylife.record`
-  - 含 `arm64-v8a` + `x86_64`
-  - 使用 Android **debug keystore** 签名（可测装，不可上架 Play）
-  - 安装：`adb install -r dist-packages/baby-life-record-0.1.0.apk`
-- TrollStore `.tipa`（**不需要**苹果付费开发者账号）
-  - **本机（Linux）无法产出真实 tipa**：Wails iOS 需要 macOS + 完整 Xcode 的 `xcrun`/`iphoneos` SDK 才能编出 ARM64 设备二进制；本环境已验证 `xcrun` 不存在。
-  - 在 Mac 上打包：`./scripts/build-tipa-on-mac.sh`
-  - 产物路径约定：`dist-packages/baby-life-record-0.1.0.tipa`
-  - 签名：`ldid -Sentitlements-trollstore.plist`（ad-hoc / fake sign），再 zip 成 `Payload/*.app` → `.tipa`
-  - 安装：把 tipa 传到已装 TrollStore 的设备，用 TrollStore 打开安装
-  - TrollStore 公开支持范围（请以官方 README 为准）：约 iOS 14.0b2–16.6.1、16.7 RC (20H18)、17.0；**不支持** 16.7.x（除该 RC）与 17.0.1+
+```bash
+./scripts/build-tipa-on-mac.sh
+# 产物：dist-packages/baby-life-record-<版本>.tipa
+```
 
-## 存储与云备份
-- 主数据：Go + SQLite（应用私有目录），不再用 localStorage 作为主存储
-- 云备份：坚果云 WebDAV，本地加密后上传（「我的」页配置）
+用户导出的原始表放在 `_fixtures/`，该目录已加入 `.gitignore`，请勿提交。
 
-## 功能
+## 限制
 
-已实现：首页汇总/疫苗横幅/快捷记录/睡眠进行中；时间线翻日与筛选、编辑与撤销；统计日/周/月与 SVG 图；成长指标/曲线/里程碑/疫苗打卡；我的提醒开关、重置演示数据、**真实导出 CSV**。
-
-占位（与原型一致 toast）：切换/添加宝宝、照顾者共享、云同步开关（仅本地开关）、日记照片上传。
-
-## 原型参考
-
-`prototype-reference.html`（勿改原附件；本仓库内为副本）。
+- APK 仍是 debug 签名；也仍带有 Wails 模板里的部分权限（相机、定位、生物识别等）
+- 浏览器预览里，头像不落盘，导出不会写入系统「下载」，语音和截图识别需在真机 App 里使用
+- 系统通知、下载目录和分享菜单需要在手机上再确认一次

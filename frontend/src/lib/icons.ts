@@ -51,6 +51,7 @@ export const TypeIcons: Record<string, Component> = {
   growth: ColumnHeightOutlined,
   vaccine: MedicineBoxOutlined,
   catchup: EditOutlined,
+  smart: AudioOutlined,
   poop: InboxOutlined,
   spit: ToTopOutlined,
   temp: FireOutlined,

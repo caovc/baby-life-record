@@ -70,6 +70,9 @@ public class MainActivity extends AppCompatActivity {
     private static final int FILE_PICKER_REQUEST = 7001;
 
     private WebView webView;
+    private BabySmartBridge babySmart;
+    private String pendingSmartEventJs;
+    private boolean pageReady = false;
     private float lastSat = 0, lastSab = 0, lastSal = 0, lastSar = 0;
     private Uri devServer;
     private WailsBridge bridge;
@@ -120,6 +123,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Load the application
         loadApplication();
+        handleSendIntent(getIntent());
     }
 
     /** Transparent system bars, dark icons, content draws edge-to-edge (API 21–35+). */
@@ -299,6 +303,11 @@ public class MainActivity extends AppCompatActivity {
                 // Now that JS listeners are mounted, push a snapshot of the
                 // current battery / network / theme so the UI starts populated.
                 emitSystemSnapshot();
+                pageReady = true;
+                if (pendingSmartEventJs != null) {
+                    evalJs(pendingSmartEventJs);
+                    pendingSmartEventJs = null;
+                }
             }
         });
 
@@ -306,6 +315,8 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new WailsJSBridge(bridge, webView), "wails");
         webView.addJavascriptInterface(new BabyRemindBridge(this), "babyRemind");
         webView.addJavascriptInterface(new BabyShareBridge(this), "babyShare");
+        babySmart = new BabySmartBridge(this);
+        webView.addJavascriptInterface(babySmart, "babySmart");
 
         // A WebChromeClient is required for HTML <input type="file"> elements to
         // work; without onShowFileChooser the WebView silently ignores clicks on
@@ -394,6 +405,11 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 bridge.emitEvent("common:capture", "{\"error\":\"camera permission denied\"}");
             }
+            return;
+        }
+        if (requestCode == BabySmartBridge.MIC_PERMISSION_REQUEST) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (babySmart != null) babySmart.onMicPermission(granted);
             return;
         }
         if (bridge != null) {
@@ -1012,6 +1028,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (babySmart != null) babySmart.release();
         super.onDestroy();
         unregisterSystemEventReceivers();
         if (bridge != null) {
@@ -1028,6 +1045,61 @@ public class MainActivity extends AppCompatActivity {
             webView.goBack();
         } else {
             super.onBackPressed();
+        }
+    }
+
+    public void evalJs(final String src) {
+        if (src == null) return;
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            if (!pageReady) {
+                pendingSmartEventJs = src;
+                return;
+            }
+            webView.evaluateJavascript(src, null);
+        });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleSendIntent(intent);
+    }
+
+    private void handleSendIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (action == null) return;
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        String type = intent.getType() == null ? "" : intent.getType();
+        try {
+            if (type.startsWith("text/")) {
+                String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+                if (text == null) text = "";
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("type", "share-text");
+                o.put("text", text);
+                o.put("message", "");
+                evalJs("window.dispatchEvent(new CustomEvent('baby-smart',{detail:" + o.toString() + "}))");
+                return;
+            }
+            if (type.startsWith("image/")) {
+                Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (uri == null) return;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) return;
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                    byte[] bytes = bos.toByteArray();
+                    String b64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                    if (babySmart != null) babySmart.ocrBase64(b64);
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "handleSendIntent failed", e);
         }
     }
 }

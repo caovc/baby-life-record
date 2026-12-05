@@ -14,8 +14,8 @@ android {
         applicationId = "com.babylife.record"
         minSdk = 21
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.2"
+        versionCode = 7
+        versionName = "0.3.3"
 
         // Configure supported ABIs
         ndk {
@@ -80,4 +80,5 @@ dependencies {
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
 }

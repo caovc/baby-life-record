@@ -9,10 +9,12 @@ import SetupPage from './pages/SetupPage.vue'
 import RecordSheet from './components/RecordSheet.vue'
 import QuickFloat from './components/QuickFloat.vue'
 import CatchupPage from './pages/CatchupPage.vue'
+import SmartRecordPage from './pages/SmartRecordPage.vue'
 import {
   initStorage, storageReady, storageError, needsSetup, clearAll, syncNow, state,
 } from './lib/store'
 import { catchupOpen } from './lib/catchup'
+import { smartOpen, openSmartRecord } from './lib/smart'
 
 const StatsPage = defineAsyncComponent(() => import('./pages/StatsPage.vue'))
 const GrowthPage = defineAsyncComponent(() => import('./pages/GrowthPage.vue'))
@@ -46,6 +48,10 @@ onMounted(() => {
   void initStorage()
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.sync?.autoSync) void syncNow(true)
+  })
+  window.addEventListener('baby-smart', (ev: Event) => {
+    const typ = (ev as CustomEvent).detail?.type
+    if (typ === 'share-text' || typ === 'ocr') openSmartRecord()
   })
 })
 
@@ -87,7 +93,7 @@ const themeConfig = {
           <MePage v-else />
         </main>
 
-        <div v-show="!catchupOpen" class="tabbar-wrap">
+        <div v-show="!catchupOpen && !smartOpen" class="tabbar-wrap">
           <am-tab-bar
             v-model:active-key="tab"
             :items="tabItems"
@@ -98,8 +104,9 @@ const themeConfig = {
         </div>
 
         <RecordSheet />
-        <QuickFloat :visible="!catchupOpen && (tab === 'home' || tab === 'timeline')" />
+        <QuickFloat :visible="!catchupOpen && !smartOpen && (tab === 'home' || tab === 'timeline')" />
         <CatchupPage v-if="catchupOpen" />
+        <SmartRecordPage v-if="smartOpen" />
       </template>
     </div>
   </am-config-provider>

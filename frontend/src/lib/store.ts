@@ -11,6 +11,8 @@ import {
 import { buildVaccineSchedule, vaccineKey } from './vaccines'
 import { syncReminders } from './notifications'
 import { contentKey, findSuspectedDuplicates, isDoubleTap, pairKey } from './duplicates'
+import { dedupKey } from './importExport'
+import type { SmartDraft } from './smartParse'
 import {
   catchupDate, catchupDrafts, catchupOpen, catchupSubmitting,
   type CatchupDraft, markIntraDups, nextCatchupTime, persistCatchupDrafts,
@@ -1392,8 +1394,6 @@ export function currentSleeping() {
   return baby ? ensureRuntime(baby.id).sleeping : null
 }
 
-import { dedupKey } from './importExport'
-import type { SmartDraft } from './smartParse'
 
 function isoFromDateTime(date: string, time: string) {
   const src = `${date} ${time || '00:00'}`

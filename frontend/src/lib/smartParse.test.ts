@@ -1,0 +1,54 @@
+import { parseSmartText } from './smartParse.ts'
+
+const now = new Date(2026, 11, 5, 14, 30, 0) // 2026-12-05 14:30 local
+
+function assert(cond: any, msg: string) {
+  if (!cond) throw new Error(msg)
+}
+
+function run() {
+  let ds = parseSmartText('昨天下午三点喂了150毫升奶粉', now)
+  assert(ds.length === 1, 'formula count')
+  assert(ds[0].type === 'feed' && ds[0].date === '2026-12-04' && ds[0].time === '15:00', 'formula dt ' + JSON.stringify(ds[0]))
+  assert(ds[0].fields.mode === '瓶喂' && ds[0].fields.ml === 150, 'formula fields')
+  assert(!ds[0].inferred.includes('日期') && !ds[0].inferred.includes('时间'), 'formula inferred')
+
+  ds = parseSmartText('今天8点拉了黄色糊糊便便，量多', now)
+  assert(ds.length === 1 && ds[0].type === 'poop' && ds[0].time === '08:00', 'poop')
+  assert(ds[0].fields.color === '黄' && ds[0].fields.texture === '糊状' && ds[0].fields.amount === '多', 'poop fields')
+
+  ds = parseSmartText('刚才体温37.2', now)
+  assert(ds[0].type === 'temp' && ds[0].time === '14:30' && ds[0].fields.celsius === 37.2, 'temp')
+
+  ds = parseSmartText('昨天晚上9点给了伊可新', now)
+  assert(ds[0].type === 'medicine' && ds[0].date === '2026-12-04' && ds[0].time === '21:00' && ds[0].fields.name === '伊可新', 'medicine')
+
+  ds = parseSmartText('15:26 母乳10分钟，16:00换尿布', now)
+  assert(ds.length === 2, 'multi ' + ds.length)
+  assert(ds[0].type === 'feed' && ds[0].time === '15:26' && ds[0].fields.mode === '亲喂' && ds[0].fields.minutes === 10, 'multi feed')
+  assert(ds[1].type === 'diaper' && ds[1].time === '16:00' && ds[1].fields.kind === '尿', 'multi diaper')
+  assert(ds[0].inferred.includes('日期') && ds[1].inferred.includes('日期'), 'multi inferred date')
+
+  ds = parseSmartText('前天下午洗澡', now)
+  assert(ds[0].type === 'bath' && ds[0].date === '2026-12-03' && ds[0].inferred.includes('时间'), 'bath')
+
+  ds = parseSmartText('周五上午10点吸奶40毫升 双侧', now)
+  assert(ds[0].type === 'pump' && ds[0].date === '2026-12-04' && ds[0].time === '10:00' && ds[0].fields.ml === 40 && ds[0].fields.side === '双侧', 'pump')
+
+  ds = parseSmartText('昨天晚上9点睡觉\n今天早上7点醒来\n刚才吐奶了一点', now)
+  assert(ds.length === 3, 'sleep spit count')
+  assert(ds[0].type === 'sleep' && ds[0].fields.action === 'start' && ds[0].date === '2026-12-04' && ds[0].time === '21:00', 'sleep start')
+  assert(ds[1].type === 'sleep' && ds[1].fields.action === 'end' && ds[1].date === '2026-12-05' && ds[1].time === '07:00', 'sleep end')
+  assert(ds[2].type === 'spit' && ds[2].time === '14:30' && ds[2].fields.amount === '少', 'spit')
+
+  ds = parseSmartText('2026年11月2日中午12点辅食南瓜泥30克', now)
+  assert(ds[0].type === 'food' && ds[0].date === '2026-11-02' && ds[0].time === '12:00' && ds[0].fields.grams === 30, 'food')
+
+  ds = parseSmartText('喂了190毫升奶粉', now, '2026-12-01')
+  assert(ds[0].date === '2026-12-01' && ds[0].inferred.includes('日期') && ds[0].fields.ml === 190, 'default date')
+
+  assert(parseSmartText('   ', now).length === 0, 'empty')
+  console.log('smartParse tests passed')
+}
+
+run()

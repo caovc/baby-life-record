@@ -243,13 +243,13 @@ function onBack() {
         </template>
       </am-list>
       <am-empty v-else description="还没有暂存，点上面的类型添加一条" />
+    </div>
 
-      <div class="catchup-footer">
-        <am-button block fill="outline" :disabled="!pending.length" @click="onClear">清空草稿</am-button>
-        <am-button block color="primary" :loading="catchupSubmitting" :disabled="!pending.length || catchupSubmitting" @click="onSubmit">
-          全部保存{{ pending.length ? '（' + pending.length + '）' : '' }}
-        </am-button>
-      </div>
+    <div class="catchup-footer" style="padding-left:12px;padding-right:12px">
+      <am-button block fill="outline" :disabled="!pending.length" @click="onClear">清空草稿</am-button>
+      <am-button block color="primary" :loading="catchupSubmitting" :disabled="!pending.length || catchupSubmitting" @click="onSubmit">
+        全部保存{{ pending.length ? '（' + pending.length + '）' : '' }}
+      </am-button>
     </div>
 
     <am-calendar

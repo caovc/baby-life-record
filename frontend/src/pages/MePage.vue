@@ -3,16 +3,18 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Modal } from '@antdv-next/mobile'
 import BabyForm from '../components/BabyForm.vue'
 import {
-  state, toast, exportCsv, save, applyCloudState, clearAll, saveBaby, deleteBaby, switchBaby,
+  state, toast, save, applyCloudState, clearAll, saveBaby, deleteBaby, switchBaby,
   babyName, babyAge, babyInitial, babyBirth, babyGender, babyFormalName, babyNickname,
   babyColor, babyAvatarSrc, ensureAvatarURL, currentBaby, activeBabies, syncNow, syncBusy,
-  persistNotificationPrefs, avatarURLs,
+  persistNotificationPrefs, avatarURLs, applyImportedRecords, shareExportedFile, aliveRecords,
 } from '../lib/store'
+import { parseImportFile, buildPreview, buildNativeXlsx, buildNativeCsv, TYPE_LABEL, type ImportPreview } from '../lib/importExport'
+import { openSmartRecord } from '../lib/smart'
 import { checkPermission, requestPermission, type PermStatus } from '../lib/notifications'
 import type { BabyProfile } from '../lib/types'
 import { displayName, displayInitial } from '../lib/types'
 import { UiIcons, iconNode } from '../lib/icons'
-import { formatFriendlyLocal } from '../lib/utils'
+import { formatFriendlyLocal, todayStr } from '../lib/utils'
 
 const cloudUrl = ref('https://dav.jianguoyun.com/dav/')
 const cloudUsername = ref('')
@@ -26,6 +28,14 @@ const editOpen = ref(false)
 const addOpen = ref(false)
 const manageOpen = ref(false)
 const shareOpen = ref(false)
+const exportOpen = ref(false)
+const importOpen = ref(false)
+const importBusy = ref(false)
+const importPreview = ref<ImportPreview | null>(null)
+const importFileName = ref('')
+const exportScope = ref<'current' | 'all'>('current')
+const exportFmt = ref<'xlsx' | 'csv'>('xlsx')
+const fileInput = ref<HTMLInputElement | null>(null)
 const inviteText = ref('')
 const editing = ref<BabyProfile | null>(null)
 const perm = ref<PermStatus>('unknown')
@@ -252,6 +262,64 @@ async function copyInvite() {
     toast('复制失败，请长按文字手动复制')
   }
 }
+
+async function onPickImport(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files && input.files[0]
+  input.value = ''
+  if (!file) return
+  if (!currentBaby()) { toast('请先创建宝宝档案，再导入记录'); return }
+  importBusy.value = true
+  importFileName.value = file.name
+  try {
+    const parsed = await parseImportFile(file)
+    importPreview.value = buildPreview(parsed, currentBaby()!.id, aliveRecords())
+    importOpen.value = true
+  } catch (e: any) {
+    toast('无法读取文件：' + (e?.message || e))
+  } finally { importBusy.value = false }
+}
+
+async function confirmImport() {
+  const pv = importPreview.value
+  if (!pv) return
+  importBusy.value = true
+  try {
+    const { imported, skipped } = applyImportedRecords(pv.records)
+    importOpen.value = false
+    importPreview.value = null
+    toast(imported ? (`已导入 ${imported} 条` + (skipped ? `，跳过 ${skipped} 条重复` : '')) : (skipped ? '这些记录已经存在，没有重复写入' : '没有可导入的记录'))
+  } finally { importBusy.value = false }
+}
+
+function recordsForExport() {
+  const all = aliveRecords()
+  if (exportScope.value === 'all') return all
+  const id = currentBaby()?.id
+  return id ? all.filter(r => r.babyId === id) : all
+}
+
+async function doExport() {
+  const baby = currentBaby()
+  const recs = recordsForExport()
+  if (!recs.length) { toast('没有可导出的记录'); return }
+  const fileDate = todayStr()
+  const name = baby ? (baby.nickname || baby.name || '宝宝') : '宝宝'
+  const id = exportScope.value === 'all' ? '' : (baby?.id || '')
+  const cg = state.caregiverName || ''
+  exportOpen.value = false
+  if (exportFmt.value === 'xlsx') {
+    const data = buildNativeXlsx(recs, name, id, cg)
+    await shareExportedFile(`baby-records-${fileDate}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data)
+  } else {
+    const csv = buildNativeCsv(recs, name, id, cg)
+    await shareExportedFile(`baby-records-${fileDate}.csv`, 'text/csv;charset=utf-8', csv)
+  }
+}
+
+function typeCountText(counts: Record<string, number>) {
+  return Object.entries(counts).map(([k, n]) => `${TYPE_LABEL[k] || k} ${n} 条`).join('  ')
+}
 </script>
 
 <template>
@@ -342,9 +410,12 @@ async function copyInvite() {
       系统通知权限未开启。请到系统设置允许通知，否则到点不会弹出提醒。
     </am-notice-bar>
 
-    <am-list>
-      <am-list-item :prefix="iconNode(UiIcons.exportCsv, 18)" title="导出并分享 CSV" clickable @click="exportCsv()" />
+    <am-list header="记录导入与导出">
+      <am-list-item :prefix="iconNode(UiIcons.smart, 18)" title="智能记录" description="语音、截图或粘贴后预览再保存" clickable @click="openSmartRecord()" />
+      <am-list-item :prefix="iconNode(UiIcons.exportCsv, 18)" title="导入记录" description="支持旧版导出表和本应用的 xlsx、csv" clickable :disabled="importBusy" @click="fileInput?.click()" />
+      <am-list-item :prefix="iconNode(UiIcons.exportCsv, 18)" title="导出并分享" description="Excel 或 CSV，保存到下载后再分享" clickable @click="exportOpen = true" />
     </am-list>
+    <input ref="fileInput" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" style="display:none" @change="onPickImport">
 
     <am-card title="云备份 坚果云 WebDAV">
       <div class="muted" style="margin-bottom:12px">
@@ -381,7 +452,7 @@ async function copyInvite() {
       <am-list-item title="清空全部数据" description="删除本机记录并重新建档" clickable @click="onClear" />
     </am-list>
 
-    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.2 SQLite + 坚果云合并同步</div>
+    <div class="muted" style="padding:4px 4px 8px">宝宝生活记录 0.3.3 SQLite + 坚果云合并同步</div>
 
     <am-popup :open="editOpen" placement="bottom" round closable :destroy-on-hidden="true" @update:open="v => editOpen = v">
       <div style="padding:16px 16px 24px; max-height:85vh; overflow:auto">
@@ -435,5 +506,44 @@ async function copyInvite() {
         <am-button color="primary" block @click="copyInvite">复制邀请说明</am-button>
       </div>
     </am-popup>
-  </div>
+  
+    <am-popup :open="exportOpen" placement="bottom" round closable @update:open="v => exportOpen = v">
+      <div class="sheet-body">
+        <div class="sheet-title">导出并分享</div>
+        <div class="muted" style="margin-bottom:12px">先保存到手机「下载」目录，再弹出系统分享菜单。浏览器预览会改为下载文件。</div>
+        <am-list>
+          <am-list-item title="范围">
+            <template #extra>
+              <am-selector :value="[exportScope]" :options="[{label:'当前宝宝',value:'current'},{label:'全部宝宝',value:'all'}]" :show-check-mark="false" @update:value="(v: string[]) => { if (v?.[0]) exportScope = v[v.length-1] as any }" />
+            </template>
+          </am-list-item>
+          <am-list-item title="格式">
+            <template #extra>
+              <am-selector :value="[exportFmt]" :options="[{label:'Excel',value:'xlsx'},{label:'CSV',value:'csv'}]" :show-check-mark="false" @update:value="(v: string[]) => { if (v?.[0]) exportFmt = v[v.length-1] as any }" />
+            </template>
+          </am-list-item>
+        </am-list>
+        <am-button color="primary" block style="margin-top:16px" @click="doExport">导出并分享</am-button>
+      </div>
+    </am-popup>
+
+    <am-popup :open="importOpen" placement="bottom" round closable @update:open="v => importOpen = v">
+      <div class="sheet-body">
+        <div class="sheet-title">导入预览</div>
+        <div v-if="importPreview" class="muted">
+          <div>文件 {{ importFileName }}（{{ importPreview.format }}）</div>
+          <div>日期 {{ importPreview.dateFrom || '—' }} 至 {{ importPreview.dateTo || '—' }}</div>
+          <div>共识别 {{ importPreview.total }} 条，可导入 {{ importPreview.importable }} 条，重复 {{ importPreview.duplicate }} 条，无法识别 {{ importPreview.unrecognized }} 条</div>
+          <div style="margin-top:8px">{{ typeCountText(importPreview.typeCounts) }}</div>
+          <div style="margin-top:8px">{{ importPreview.duplicateNote }}</div>
+          <div v-if="importPreview.issues.length" style="margin-top:8px">{{ importPreview.issues.slice(0, 8).join('；') }}</div>
+        </div>
+        <am-notice-bar color="info" wrap :closeable="false" style="margin-top:12px">确认后才会写入当前宝宝档案，重复内容不会覆盖已有记录。</am-notice-bar>
+        <div class="title-action-row" style="margin-top:16px">
+          <am-button fill="outline" @click="importOpen = false">取消</am-button>
+          <am-button color="primary" :loading="importBusy" :disabled="!importPreview?.importable" @click="confirmImport">确认导入</am-button>
+        </div>
+      </div>
+    </am-popup>
+</div>
 </template>
