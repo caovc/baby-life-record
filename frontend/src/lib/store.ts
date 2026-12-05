@@ -80,8 +80,13 @@ let syncFollowUp = false
 let followWantsToast = false
 let followWantsAnnounce = false
 
-/** Bumped on any records / ignore-list change so day index + dup cache rebuild. */
-let recordsEpoch = 0
+/**
+ * Bumped on any records / ignore-list change so day index + dup cache rebuild.
+ * A ref, not a plain counter: day lists read it on every lookup. Otherwise a
+ * computed that runs after the index is already warm never subscribes to
+ * deletes, and the record list stays stale until the day or filter changes.
+ */
+const recordsEpoch = ref(0)
 let indexEpoch = -1
 let dayIndex = new Map<string, RecordItem[]>()
 let aliveIndex = new Map<string | null, RecordItem[]>()
@@ -98,7 +103,7 @@ function yieldToMain(ms = 0): Promise<void> {
 }
 
 export function noteRecordsChanged() {
-  recordsEpoch++
+  recordsEpoch.value++
   dupCache = null
 }
 
@@ -108,7 +113,8 @@ function pushRecord(rec: RecordItem) {
 }
 
 function ensureRecordIndex() {
-  if (indexEpoch === recordsEpoch) return
+  const epoch = recordsEpoch.value
+  if (indexEpoch === epoch) return
   const byDay = new Map<string, RecordItem[]>()
   const byBaby = new Map<string | null, RecordItem[]>()
   const allAlive: RecordItem[] = []
@@ -127,7 +133,7 @@ function ensureRecordIndex() {
   byBaby.set(null, allAlive)
   dayIndex = byDay
   aliveIndex = byBaby
-  indexEpoch = recordsEpoch
+  indexEpoch = epoch
 }
 
 
@@ -1524,7 +1530,7 @@ export function suspectedPairs() {
   const ignoresKey = ignores.length <= 8 ? ignores.join(',') : `${ignores.length}:${ignores[0]}:${ignores[ignores.length - 1]}`
   if (
     dupCache
-    && dupCache.epoch === recordsEpoch
+    && dupCache.epoch === recordsEpoch.value
     && dupCache.babyId === babyId
     && dupCache.ignoresLen === ignores.length
     && dupCache.ignoresKey === ignoresKey
@@ -1532,7 +1538,7 @@ export function suspectedPairs() {
     return dupCache.pairs
   }
   const pairs = findSuspectedDuplicates(aliveRecords(), ignores)
-  dupCache = { epoch: recordsEpoch, babyId, ignoresLen: ignores.length, ignoresKey, pairs }
+  dupCache = { epoch: recordsEpoch.value, babyId, ignoresLen: ignores.length, ignoresKey, pairs }
   return pairs
 }
 
