@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, nextTick, ref, watch, onMounted } from 'vue'
 import { CalendarOutlined, LeftOutlined, RightOutlined } from '@antdv-next/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import {
@@ -8,7 +8,7 @@ import {
 } from '../lib/store'
 import { dateLabel, dayOffsetFromToday, offStr, todayStr } from '../lib/utils'
 import { openCatchup } from '../lib/catchup'
-import { useRemainingHeight } from '../lib/virtList'
+import { fitListHeight, useRemainingHeight } from '../lib/virtList'
 import RecordVirtList from '../components/RecordVirtList.vue'
 
 const filters = [
@@ -55,12 +55,28 @@ const list = computed(() => {
   return rs.filter(r => r.type === state.tlFilter)
 })
 
+const ITEM_H = 72
+const itemH = ref(ITEM_H)
 const listWrap = ref<HTMLElement | null>(null)
-const { height: listHeight, measure: measureList } = useRemainingHeight(listWrap)
-onMounted(() => measureList())
+const { height: listRoom, measure: measureList } = useRemainingHeight(listWrap)
+const listPx = computed(() => fitListHeight(list.value.length, listRoom.value, itemH.value))
+
+function syncItemHeight() {
+  const row = listWrap.value?.querySelector('.am-virtual-list-item') as HTMLElement | null
+  if (!row) return
+  const h = Math.round(row.getBoundingClientRect().height)
+  if (h >= 48 && h !== itemH.value) itemH.value = h
+}
+
+onMounted(() => {
+  measureList()
+  nextTick(() => requestAnimationFrame(syncItemHeight))
+})
+watch(() => list.value.length, () => nextTick(syncItemHeight))
 
 const pairs = computed(() => suspectedPairs())
 const pairSet = computed(() => suspectedDupIdSet())
+watch(() => pairs.value.length, () => { nextTick(measureList) })
 const handling = ref<{ a: string; b: string } | null>(null)
 
 function prev() { state.tlDay -= 1 }
@@ -126,8 +142,8 @@ function doIgnore() {
     <div ref="listWrap" class="timeline-virt">
       <RecordVirtList
         :data="list"
-        :height="listHeight"
-        :item-height="72"
+        :height="listPx"
+        :item-height="itemH"
         show-caregiver
         show-dup
         :dup-ids="pairSet"

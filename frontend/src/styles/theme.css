@@ -340,6 +340,15 @@ html {
 }
 .timeline-virt { min-height: 0; }
 .record-virt-list { width: 100%; }
+/* Timeline sits on the page, not inside a white card. Match the page color
+   so a short day does not read as a white slab. */
+.timeline-page .record-virt-list.am-list {
+  --am-list-background: var(--bg);
+}
+.timeline-page .record-virt-list.am-list-bordered > .am-list-body::before,
+.timeline-page .record-virt-list.am-list-bordered > .am-list-body::after {
+  display: none;
+}
 
 
 /* Type-action grids: line icons, no solid color plates, 3 columns on phones. */
