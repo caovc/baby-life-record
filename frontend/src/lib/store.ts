@@ -122,7 +122,7 @@ function ensureRecordIndex() {
 }
 
 
-const toastBodyStyle = 'max-width:min(86vw,320px);white-space:pre-wrap;word-break:break-word;line-height:1.45;text-align:center'
+const toastBodyStyle = 'display:block;max-width:min(86vw,320px);white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;line-height:1.45;text-align:center'
 
 export function toast(msg: string) {
   // Center avoids the bottom tab bar / 导入记录 row; wrap long CN/EN messages.
