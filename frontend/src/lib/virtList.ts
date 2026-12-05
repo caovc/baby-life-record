@@ -8,15 +8,14 @@ export function virtHeight(count: number, itemHeight = 72, maxHeight = 420) {
 
 /**
  * Viewport height for a screen-filling virtual list.
- * Shows as many whole rows as fit in `available`, and stops at the last real
- * row when the day has fewer records than that. The unused remainder stays
- * page background instead of an empty list pane.
+ * A short day stops at the last real row. A longer day uses the whole
+ * `available` height, including a partial last row, so the pane reaches the
+ * tab bar. The floating button overlays that pane.
  */
 export function fitListHeight(count: number, available: number, itemHeight = 72) {
   if (count <= 0 || itemHeight <= 0) return 0
   const room = Math.max(itemHeight, Math.floor(available))
-  const fit = Math.max(1, Math.floor(room / itemHeight))
-  return Math.min(count, fit) * itemHeight
+  return Math.min(count * itemHeight, room)
 }
 
 /** Remaining pixels from an element's top to the bottom of `.app-main` content box. */
