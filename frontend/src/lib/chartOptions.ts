@@ -3,11 +3,15 @@ import { REF } from './types'
 import { MINT, baseAxis, withZoom } from './echarts-setup'
 import { monthFloatAt } from './utils'
 
+const JUMP_HINT = '<br/><span style="color:#4CAF7D">点击查看这天记录</span>'
+
 const tooltip = {
   trigger: 'axis' as const,
   backgroundColor: '#fff',
   borderColor: MINT.line,
   textStyle: { color: MINT.text, fontSize: 12 },
+  // Keep tooltip on screen long enough to read the jump hint on touch devices.
+  confine: true,
 }
 
 const grid = { left: 36, right: 14, top: 32, bottom: 36, containLabel: false }
@@ -19,7 +23,30 @@ function dayBar(name: string, data: number[], color: string, unit: string) {
     data: data.map(v => (v > 0 ? v : null)),
     itemStyle: { color, borderRadius: [4, 4, 0, 0] },
     barMaxWidth: 18,
+    // Larger invisible hit area for finger taps.
+    emphasis: { focus: 'series' as const },
     tooltip: { valueFormatter: (v: number) => (v == null ? '—' : `${v} ${unit}`) },
+  }
+}
+
+function axisTooltipWithJump(unitFormatters: ((v: number) => string)[]) {
+  return {
+    ...tooltip,
+    formatter: (params: any) => {
+      const list = Array.isArray(params) ? params : [params]
+      if (!list.length) return ''
+      const axis = list[0]?.axisValueLabel ?? list[0]?.name ?? ''
+      const lines = [`<div style="font-weight:600;margin-bottom:4px">${axis}</div>`]
+      for (const p of list) {
+        if (p == null || p.value == null || p.value === '') continue
+        const fmt = unitFormatters[p.seriesIndex || 0]
+        const val = fmt ? fmt(Number(p.value)) : String(p.value)
+        const marker = p.marker || ''
+        lines.push(`${marker}${p.seriesName} ${val}`)
+      }
+      lines.push(JUMP_HINT)
+      return lines.join('<br/>')
+    },
   }
 }
 
@@ -30,7 +57,10 @@ export function hasSeriesData(...series: number[][]) {
 export function feedTrendOption(labels: string[], ml: number[], counts: number[]) {
   return {
     color: [MINT.primary, MINT.blue],
-    tooltip,
+    tooltip: axisTooltipWithJump([
+      (v) => `${v} ml`,
+      (v) => `${v} 次`,
+    ]),
     legend: { top: 0, textStyle: { color: MINT.muted, fontSize: 11 }, itemWidth: 10, itemHeight: 8 },
     grid,
     dataZoom: withZoom(labels.length),
@@ -48,7 +78,7 @@ export function feedTrendOption(labels: string[], ml: number[], counts: number[]
         data: counts.map(v => (v > 0 ? v : null)),
         smooth: true,
         symbol: 'circle',
-        symbolSize: 6,
+        symbolSize: 10,
         itemStyle: { color: MINT.blue },
         lineStyle: { width: 2, color: MINT.blue },
         tooltip: { valueFormatter: (v: number) => (v == null ? '—' : `${v} 次`) },
@@ -60,7 +90,7 @@ export function feedTrendOption(labels: string[], ml: number[], counts: number[]
 export function sleepTrendOption(labels: string[], hours: number[]) {
   return {
     color: [MINT.blue],
-    tooltip,
+    tooltip: axisTooltipWithJump([(v) => `${v} 小时`]),
     grid,
     dataZoom: withZoom(labels.length),
     xAxis: { type: 'category', data: labels, ...baseAxis, splitLine: { show: false } },
@@ -72,7 +102,10 @@ export function sleepTrendOption(labels: string[], hours: number[]) {
 export function diaperPoopTrendOption(labels: string[], diapers: number[], poops: number[]) {
   return {
     color: [MINT.primarySoft, MINT.accent],
-    tooltip,
+    tooltip: axisTooltipWithJump([
+      (v) => `${v} 次`,
+      (v) => `${v} 次`,
+    ]),
     legend: { top: 0, textStyle: { color: MINT.muted, fontSize: 11 }, itemWidth: 10, itemHeight: 8 },
     grid,
     dataZoom: withZoom(labels.length),
@@ -226,4 +259,3 @@ export function growthPointsFrom(
   }
   return byKind
 }
-

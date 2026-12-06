@@ -2,9 +2,10 @@
 import { ref, watch } from 'vue'
 import { CloseOutlined, PlusOutlined } from '@antdv-next/icons'
 import { TypeIcons } from '../lib/icons'
-import { openSheet, quickRecordDefault } from '../lib/store'
+import { openSheet, quickRecordDefault, state } from '../lib/store'
 import { openCatchup } from '../lib/catchup'
 import { openSmartRecord } from '../lib/smart'
+import { offStr } from '../lib/utils'
 
 const props = defineProps<{ visible: boolean }>()
 
@@ -27,7 +28,7 @@ const actions = [
 function onPick(a: (typeof actions)[number]) {
   open.value = false
   if (a.kind === 'smart') openSmartRecord()
-  else if (a.kind === 'catchup') openCatchup()
+  else if (a.kind === 'catchup') openCatchup(offStr(state.tlDay))
   else if (a.quick) quickRecordDefault(a.kind)
   else openSheet(a.kind)
 }

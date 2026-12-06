@@ -6,11 +6,11 @@ import { durHM, todayStr } from '../lib/utils'
 import { agoFrom } from '../lib/utils'
 import {
   daysForRange, formatAgo, normalizeStatView, rangeLabels, summarizeRange,
-  type StatRange,
 } from '../lib/summary'
 import { sleepBlocks } from '../lib/charts'
 import { sleepBarSVG } from '../lib/charts'
 import { hasSeriesData, feedTrendOption, sleepTrendOption, diaperPoopTrendOption } from '../lib/chartOptions'
+import { dayFromChartIndex, gotoTimelineDay } from '../lib/nav'
 const MintChart = defineAsyncComponent(() => import('../components/MintChart.vue'))
 
 const views = [
@@ -65,6 +65,12 @@ const rangeTitle = computed(() => {
 function na(ok: boolean, text: string) {
   return ok ? text : '暂无'
 }
+
+function onDayClick(dataIndex: number) {
+  const ds = dayFromChartIndex(days.value, dataIndex)
+  if (!ds) return
+  gotoTimelineDay(ds, (off) => { state.tlDay = off })
+}
 </script>
 
 <template>
@@ -85,17 +91,18 @@ function na(ok: boolean, text: string) {
 
     <template v-else>
       <am-card v-if="showTrends" title="每日喂养量 / 次数">
-        <MintChart :option="feedOpt" :empty="feedEmpty" empty-text="这段时间没有喂养记录" height="220px" />
-        <div class="muted">合计 {{ na(!!sum.feedMl, sum.feedMl + ' ml') }} {{ na(!!sum.feedCount, sum.feedCount + ' 次') }}{{ sum.feedQin ? ' 亲喂 ' + durHM(sum.feedQin) : '' }}</div>
+        <MintChart :option="feedOpt" :empty="feedEmpty" empty-text="这段时间没有喂养记录" height="220px" @day-click="onDayClick" />
+        <div class="muted">合计 {{ na(!!sum.feedMl, sum.feedMl + ' ml') }} {{ na(!!sum.feedCount, sum.feedCount + ' 次') }}{{ sum.feedQin ? ' 亲喂 ' + durHM(sum.feedQin) : '' }} · 点柱或折线可查看当天记录</div>
       </am-card>
 
       <am-card v-if="showTrends" title="每日睡眠时长">
-        <MintChart :option="sleepOpt" :empty="sleepEmpty" empty-text="这段时间没有完整睡眠记录" height="200px" />
-        <div class="muted">合计 {{ na(!!sum.sleepMin, durHM(sum.sleepMin)) }}</div>
+        <MintChart :option="sleepOpt" :empty="sleepEmpty" empty-text="这段时间没有完整睡眠记录" height="200px" @day-click="onDayClick" />
+        <div class="muted">合计 {{ na(!!sum.sleepMin, durHM(sum.sleepMin)) }} · 点柱可查看当天记录</div>
       </am-card>
 
       <am-card v-if="showTrends" title="每日尿布 + 便便次数">
-        <MintChart :option="nappyOpt" :empty="nappyEmpty" empty-text="这段时间没有尿布或便便记录" height="200px" />
+        <MintChart :option="nappyOpt" :empty="nappyEmpty" empty-text="这段时间没有尿布或便便记录" height="200px" @day-click="onDayClick" />
+        <div class="muted">点柱可查看当天记录</div>
       </am-card>
 
       <am-card v-if="isToday" title="今日睡眠时段">

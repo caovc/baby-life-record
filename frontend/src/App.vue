@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeepAlive, computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { KeepAlive, computed, defineAsyncComponent, onMounted, watch } from 'vue'
 import { Modal } from '@antdv-next/mobile'
 import { TabIcons, iconNode } from './lib/icons'
 import HomePage from './pages/HomePage.vue'
@@ -16,11 +16,10 @@ import {
 } from './lib/store'
 import { catchupOpen } from './lib/catchup'
 import { smartOpen, openSmartRecord } from './lib/smart'
+import { activeTab } from './lib/nav'
 
 const StatsPage = defineAsyncComponent(() => import('./pages/StatsPage.vue'))
 const GrowthPage = defineAsyncComponent(() => import('./pages/GrowthPage.vue'))
-
-const tab = ref('home')
 
 const tabItems = computed(() => [
   { key: 'home', title: '首页', icon: iconNode(TabIcons.home, 20) },
@@ -31,10 +30,10 @@ const tabItems = computed(() => [
 ])
 
 function onGoto(page: string) {
-  tab.value = page
+  activeTab.value = page
 }
 
-watch(tab, () => {
+watch(activeTab, () => {
   // KeepAlive keeps pages; reset the shared .app-main scroller per tab.
   requestAnimationFrame(() => {
     const el = document.querySelector('.app-main') as HTMLElement | null
@@ -108,20 +107,20 @@ const themeConfig = {
       <SetupPage v-else-if="needsSetup" />
 
       <template v-else>
-        <main class="app-main" :class="{ 'app-main-fab': tab === 'home' || tab === 'timeline' }">
+        <main class="app-main" :class="{ 'app-main-fab': activeTab === 'home' || activeTab === 'timeline' }">
           <!-- KeepAlive: avoid destroy/rebuild (and ECharts re-init) on every tab switch after large imports -->
           <KeepAlive :max="5">
-            <HomePage v-if="tab === 'home'" key="home" @goto="onGoto" />
-            <TimelinePage v-else-if="tab === 'timeline'" key="timeline" />
-            <StatsPage v-else-if="tab === 'stats'" key="stats" />
-            <GrowthPage v-else-if="tab === 'growth'" key="growth" />
+            <HomePage v-if="activeTab === 'home'" key="home" @goto="onGoto" />
+            <TimelinePage v-else-if="activeTab === 'timeline'" key="timeline" />
+            <StatsPage v-else-if="activeTab === 'stats'" key="stats" />
+            <GrowthPage v-else-if="activeTab === 'growth'" key="growth" />
             <MePage v-else key="me" />
           </KeepAlive>
         </main>
 
         <div v-show="!catchupOpen && !smartOpen" class="tabbar-wrap">
           <am-tab-bar
-            v-model:active-key="tab"
+            v-model:active-key="activeTab"
             :items="tabItems"
             :fixed="false"
             :placeholder="false"
@@ -130,7 +129,7 @@ const themeConfig = {
         </div>
 
         <RecordSheet />
-        <QuickFloat :visible="!catchupOpen && !smartOpen && (tab === 'home' || tab === 'timeline')" />
+        <QuickFloat :visible="!catchupOpen && !smartOpen && (activeTab === 'home' || activeTab === 'timeline')" />
         <CatchupPage v-if="catchupOpen" />
         <SmartRecordPage v-if="smartOpen" />
       </template>

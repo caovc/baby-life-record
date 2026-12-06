@@ -144,6 +144,17 @@ async function onSubmit() {
 function onBack() {
   closeCatchup()
 }
+
+function jumpPickToday() {
+  picked.value = today.value
+}
+
+function jumpWorkToday() {
+  const id = babyId.value
+  if (!id) return
+  changeCatchupDate(id, today.value)
+  dateOpen.value = false
+}
 </script>
 
 <template>
@@ -158,6 +169,16 @@ function onBack() {
 
     <div v-if="catchupPicking" class="catchup-pick">
       <p class="catchup-lead">先选要补填的一天，之后添加的记录都先记在这一天，确认后再一并保存。</p>
+      <div class="catchup-today-row">
+        <am-button
+          size="small"
+          :fill="picked === today ? 'solid' : 'outline'"
+          color="primary"
+          :disabled="picked === today"
+          @click="jumpPickToday"
+        >回到今天</am-button>
+        <span class="muted">今天 {{ today }}</span>
+      </div>
       <am-calendar
         v-model:value="picked"
         value-format="YYYY-MM-DD"
@@ -180,7 +201,17 @@ function onBack() {
         <div class="catchup-date-label">正在补填</div>
         <div class="catchup-date-main">
           <div class="catchup-date-value">{{ catchupDateLabel }}</div>
-          <am-button class="catchup-date-btn" size="small" fill="outline" color="primary" @click="dateOpen = true">更换日期</am-button>
+          <div class="catchup-date-actions">
+            <am-button class="catchup-date-btn" size="small" fill="outline" color="primary" @click="dateOpen = true">更换日期</am-button>
+            <am-button
+              v-if="!isToday"
+              class="catchup-date-btn"
+              size="small"
+              fill="solid"
+              color="primary"
+              @click="jumpWorkToday"
+            >回到今天</am-button>
+          </div>
         </div>
       </div>
 
@@ -271,3 +302,12 @@ function onBack() {
     />
   </div>
 </template>
+
+<style scoped>
+.catchup-today-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+</style>

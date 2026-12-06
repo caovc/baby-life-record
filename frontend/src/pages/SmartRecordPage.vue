@@ -4,8 +4,10 @@ import { LeftOutlined } from '@antdv-next/icons'
 import { closeSmartRecord } from '../lib/smart'
 import { applySmartEvent, type SmartEventDetail } from '../lib/smartVoiceEvent'
 import { parseSmartText, draftSummary, TYPE_LABELS, type SmartDraft } from '../lib/smartParse'
-import { applySmartDrafts, currentBaby, toast } from '../lib/store'
+import { applySmartDrafts, babyBirth, currentBaby, toast } from '../lib/store'
 import { UiIcons, iconNode } from '../lib/icons'
+import { todayStr } from '../lib/utils'
+import { POOP_ALERT_COLORS } from '../lib/types'
 
 const tab = ref<'voice' | 'shot' | 'paste'>('paste')
 const text = ref('')
@@ -16,6 +18,9 @@ const permNote = ref('')
 const drafts = ref<(SmartDraft & { keep: boolean })[]>([])
 const saving = ref(false)
 const nativeCap = ref({ speech: false, ocr: false, speechOnDevice: false, platform: '' as string, speechMode: '' as string, tryDirect: false })
+const today = computed(() => todayStr())
+const minDate = computed(() => babyBirth.value || undefined)
+const maxDate = computed(() => today.value)
 
 const tabs = [
   { label: '粘贴', value: 'paste' },
@@ -24,6 +29,66 @@ const tabs = [
 ]
 
 const typeOptions = Object.entries(TYPE_LABELS).filter(([k]) => k !== 'diary' && k !== 'growth' && k !== 'vaccine').map(([value, label]) => ({ label, value }))
+
+const feedModeOptions = [
+  { label: '亲喂', value: '亲喂' },
+  { label: '瓶喂（母乳/配方奶）', value: '瓶喂' },
+  { label: '配方奶', value: '配方奶' },
+]
+const sideOptions = [
+  { label: '左侧', value: '左侧' },
+  { label: '右侧', value: '右侧' },
+  { label: '双侧', value: '双侧' },
+]
+const diaperKindOptions = [
+  { label: '湿（尿尿）', value: '尿' },
+  { label: '脏（便便）', value: '便' },
+  { label: '混合', value: '尿+便' },
+]
+const textureOptions = [
+  { label: '正常', value: '正常' },
+  { label: '偏软', value: '偏软' },
+  { label: '水样', value: '水样' },
+  { label: '颗粒', value: '颗粒' },
+]
+const sceneOptions = [
+  { label: '白天小睡', value: '小睡' },
+  { label: '夜间睡眠', value: '夜间' },
+]
+const likeOptions = [
+  { label: '爱吃', value: '爱吃' },
+  { label: '一般', value: '一般' },
+  { label: '拒绝', value: '拒绝' },
+]
+const foodQuick = [
+  { label: '高铁米粉', value: '高铁米粉' },
+  { label: '南瓜泥', value: '南瓜泥' },
+  { label: '苹果泥', value: '苹果泥' },
+  { label: '蛋黄', value: '蛋黄' },
+]
+const poopColorOptions = [
+  { label: '黄', value: '黄' }, { label: '绿', value: '绿' }, { label: '棕', value: '棕' },
+  { label: '黑', value: '黑' }, { label: '红', value: '红' }, { label: '白', value: '白' },
+]
+const poopTextureOptions = [
+  { label: '稀水', value: '稀水' }, { label: '糊状', value: '糊状' }, { label: '软', value: '软' },
+  { label: '成形', value: '成形' }, { label: '硬', value: '硬' },
+]
+const amountOptions = [
+  { label: '少', value: '少' }, { label: '中', value: '中' }, { label: '多', value: '多' },
+]
+const siteOptions = [
+  { label: '额温', value: '额温' }, { label: '腋温', value: '腋温' },
+  { label: '耳温', value: '耳温' }, { label: '肛温', value: '肛温' }, { label: '口温', value: '口温' },
+]
+const activityOptions = [
+  { label: '户外', value: '户外' }, { label: '趴卧', value: '趴卧' },
+  { label: '散步', value: '散步' }, { label: '晒太阳', value: '晒太阳' },
+]
+const sleepActionOptions = [
+  { label: '入睡', value: 'start' },
+  { label: '醒来', value: 'end' },
+]
 
 function cap() {
   const api = (window as any).babySmart
@@ -83,7 +148,6 @@ async function startVoice() {
   const hasBridge = !!api
   if (!nativeCap.value.speech) {
     if (hasBridge) {
-      // Already inside the installed app — do not say "go use the install package".
       nativeNote.value = '暂时无法启动语音输入。请到系统设置里启用「语音识别 / 语音输入」，或改用粘贴、截图。'
     } else {
       nativeNote.value = '当前环境没有系统语音识别。请在已安装的 iPhone 或 Android App 里使用，或先用粘贴解析。'
@@ -158,6 +222,42 @@ async function onPickImage(ev: Event) {
 }
 
 function removeDraft(i: number) { drafts.value.splice(i, 1) }
+
+function setField(d: SmartDraft, key: string, v: string[] | string | number | boolean | null | undefined) {
+  if (Array.isArray(v)) d.fields[key] = v?.[0] ?? ''
+  else d.fields[key] = v
+}
+
+function selValue(d: SmartDraft, key: string): string[] {
+  const v = d.fields[key]
+  return v != null && v !== '' ? [String(v)] : []
+}
+
+function setFeedMode(d: SmartDraft, v: string[]) {
+  const mode = v?.[v.length - 1]
+  if (!mode) return
+  d.fields.mode = mode
+  if (mode === '亲喂') {
+    if (d.fields.ml != null && d.fields.minutes == null) d.fields.minutes = 15
+    delete d.fields.ml
+  } else {
+    if (d.fields.minutes != null && d.fields.ml == null) d.fields.ml = 120
+    delete d.fields.minutes
+    delete d.fields.side
+  }
+}
+
+function jumpDraftToday(d: SmartDraft) {
+  d.date = today.value
+}
+
+function poopAlert(d: SmartDraft) {
+  return POOP_ALERT_COLORS.includes(d.fields.color)
+}
+
+function tempHigh(d: SmartDraft) {
+  return Number(d.fields.celsius) > 37.5
+}
 
 async function confirmSave() {
   const baby = currentBaby()
@@ -247,21 +347,302 @@ onUnmounted(() => {
             <am-button size="small" fill="none" color="danger" @click="removeDraft(i)">删除</am-button>
           </div>
         </div>
-        <div class="smart-edit-grid">
-          <am-input v-model:value="d.date" placeholder="日期" />
-          <am-input v-model:value="d.time" placeholder="时间" />
+
+        <div class="smart-dt-row">
+          <am-date-picker
+            v-model:value="d.date"
+            picker="date"
+            value-format="YYYY-MM-DD"
+            format="YYYY年M月D日"
+            :min-date="minDate"
+            :max-date="maxDate"
+            title="选择日期"
+            placeholder="选择日期"
+          />
+          <am-button
+            size="small"
+            :fill="d.date === today ? 'solid' : 'outline'"
+            color="primary"
+            :disabled="d.date === today"
+            @click="jumpDraftToday(d)"
+          >今天</am-button>
+          <am-date-picker
+            v-model:value="d.time"
+            picker="time"
+            value-format="HH:mm"
+            format="HH:mm"
+            title="选择时间"
+            placeholder="选择时间"
+          />
         </div>
+
         <am-selector
           :value="[d.type]"
           :options="typeOptions"
           :show-check-mark="false"
           @update:value="(v: string[]) => { if (v && v[0]) d.type = v[v.length - 1] }"
         />
-        <div v-if="d.type === 'feed' || d.type === 'pump'" class="smart-edit-grid">
-          <am-input :value="d.fields.mode || ''" placeholder="方式" @update:value="(v: string) => d.fields.mode = v" />
-          <am-input :value="String(d.fields.ml ?? d.fields.minutes ?? '')" placeholder="奶量或分钟" @update:value="(v: string) => { const n = Number(v); if (d.fields.mode === '亲喂') d.fields.minutes = n; else d.fields.ml = n }" />
-        </div>
-        <am-input v-if="d.type === 'temp'" :value="String(d.fields.celsius ?? '')" placeholder="体温 ℃" @update:value="(v: string) => d.fields.celsius = Number(v)" />
+
+        <!-- feed -->
+        <template v-if="d.type === 'feed'">
+          <div class="smart-field-label">喂养方式</div>
+          <am-selector
+            :value="selValue(d, 'mode')"
+            :options="feedModeOptions"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setFeedMode(d, v)"
+          />
+          <template v-if="d.fields.mode === '亲喂'">
+            <div class="smart-field-label">侧别</div>
+            <am-selector
+              :value="selValue(d, 'side')"
+              :options="sideOptions"
+              :columns="3"
+              :show-check-mark="false"
+              @update:value="(v: string[]) => setField(d, 'side', v)"
+            />
+            <div class="smart-field-label">分钟</div>
+            <am-input-number
+              :value="Number(d.fields.minutes) || 0"
+              mode="spinner"
+              :min="5"
+              :max="60"
+              :step="5"
+              @update:value="(v: number | null) => d.fields.minutes = v ?? 0"
+            />
+          </template>
+          <template v-else>
+            <div class="smart-field-label">奶量（ml）</div>
+            <am-input-number
+              :value="Number(d.fields.ml) || 0"
+              mode="spinner"
+              :min="10"
+              :max="400"
+              :step="10"
+              @update:value="(v: number | null) => d.fields.ml = v ?? 0"
+            />
+          </template>
+        </template>
+
+        <!-- pump -->
+        <template v-else-if="d.type === 'pump'">
+          <div class="smart-field-label">侧别</div>
+          <am-selector
+            :value="selValue(d, 'side')"
+            :options="sideOptions"
+            :columns="3"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'side', v)"
+          />
+          <div class="smart-field-label">奶量（ml）</div>
+          <am-input-number
+            :value="Number(d.fields.ml) || 0"
+            mode="spinner"
+            :min="5"
+            :max="400"
+            :step="5"
+            @update:value="(v: number | null) => d.fields.ml = v ?? 0"
+          />
+        </template>
+
+        <!-- diaper -->
+        <template v-else-if="d.type === 'diaper'">
+          <div class="smart-field-label">类型</div>
+          <am-selector
+            :value="selValue(d, 'kind')"
+            :options="diaperKindOptions"
+            :columns="3"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'kind', v)"
+          />
+          <template v-if="d.fields.kind !== '尿'">
+            <div class="smart-field-label">大便性状</div>
+            <am-selector
+              :value="selValue(d, 'texture')"
+              :options="textureOptions"
+              :show-check-mark="false"
+              @update:value="(v: string[]) => setField(d, 'texture', v)"
+            />
+          </template>
+          <div class="smart-switch-row">
+            <span>护臀霜</span>
+            <am-switch :checked="!!d.fields.cream" @update:checked="(v: boolean) => d.fields.cream = v" />
+          </div>
+        </template>
+
+        <!-- sleep -->
+        <template v-else-if="d.type === 'sleep'">
+          <div class="smart-field-label">动作</div>
+          <am-selector
+            :value="selValue(d, 'action')"
+            :options="sleepActionOptions"
+            :columns="2"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'action', v)"
+          />
+          <div class="smart-field-label">场景</div>
+          <am-selector
+            :value="selValue(d, 'scene')"
+            :options="sceneOptions"
+            :columns="2"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'scene', v)"
+          />
+          <div class="smart-field-label">时长（分钟，可选）</div>
+          <am-input-number
+            :value="Number(d.fields.minutes) || 0"
+            mode="spinner"
+            :min="0"
+            :max="720"
+            :step="5"
+            @update:value="(v: number | null) => d.fields.minutes = v ?? 0"
+          />
+        </template>
+
+        <!-- food -->
+        <template v-else-if="d.type === 'food'">
+          <div class="smart-field-label">食物</div>
+          <am-input :value="d.fields.food || ''" placeholder="今天吃了什么？如：南瓜泥" allow-clear @update:value="(v: string) => d.fields.food = v" />
+          <am-selector :options="foodQuick" :show-check-mark="false" @update:value="(v: string[]) => { if (v?.[0]) d.fields.food = v[0] }" />
+          <div class="smart-field-label">分量（克）</div>
+          <am-input-number
+            :value="Number(d.fields.grams) || 0"
+            mode="spinner"
+            :min="10"
+            :max="300"
+            :step="10"
+            @update:value="(v: number | null) => d.fields.grams = v ?? 0"
+          />
+          <div class="smart-field-label">接受程度</div>
+          <am-selector
+            :value="selValue(d, 'like')"
+            :options="likeOptions"
+            :columns="3"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'like', v)"
+          />
+          <div class="smart-switch-row">
+            <span>疑似过敏反应</span>
+            <am-switch :checked="!!d.fields.allergy" @update:checked="(v: boolean) => d.fields.allergy = v" />
+          </div>
+        </template>
+
+        <!-- poop -->
+        <template v-else-if="d.type === 'poop'">
+          <div class="smart-field-label">颜色（可选）</div>
+          <am-selector
+            :value="selValue(d, 'color')"
+            :options="poopColorOptions"
+            :columns="3"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'color', v)"
+          />
+          <am-notice-bar v-if="poopAlert(d)" color="warning" wrap :closeable="false">
+            出现红、黑或白便时，建议观察并必要时咨询医生。这不是诊断。
+          </am-notice-bar>
+          <div class="smart-field-label">性状</div>
+          <am-selector
+            :value="selValue(d, 'texture')"
+            :options="poopTextureOptions"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'texture', v)"
+          />
+          <div class="smart-field-label">量</div>
+          <am-selector
+            :value="selValue(d, 'amount')"
+            :options="amountOptions"
+            :columns="3"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'amount', v)"
+          />
+        </template>
+
+        <!-- spit -->
+        <template v-else-if="d.type === 'spit'">
+          <div class="smart-field-label">量</div>
+          <am-selector
+            :value="selValue(d, 'amount')"
+            :options="amountOptions"
+            :columns="3"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'amount', v)"
+          />
+        </template>
+
+        <!-- temp -->
+        <template v-else-if="d.type === 'temp'">
+          <div class="smart-field-label">体温（℃）</div>
+          <am-input-number
+            :value="Number(d.fields.celsius) || 36.5"
+            mode="spinner"
+            :min="34"
+            :max="42"
+            :step="0.1"
+            @update:value="(v: number | null) => d.fields.celsius = v ?? 36.5"
+          />
+          <am-notice-bar v-if="tempHigh(d)" color="error" wrap :closeable="false">
+            超过 37.5℃，建议留意精神、进食和液体补充。
+          </am-notice-bar>
+          <div class="smart-field-label">测量部位</div>
+          <am-selector
+            :value="selValue(d, 'site')"
+            :options="siteOptions"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'site', v)"
+          />
+        </template>
+
+        <!-- medicine -->
+        <template v-else-if="d.type === 'medicine'">
+          <div class="smart-field-label">药名</div>
+          <am-input :value="d.fields.name || ''" placeholder="例如：布洛芬混悬液" allow-clear @update:value="(v: string) => d.fields.name = v" />
+          <div class="smart-field-label">剂量</div>
+          <am-input :value="d.fields.dose || ''" placeholder="例如：1.5 ml" allow-clear @update:value="(v: string) => d.fields.dose = v" />
+        </template>
+
+        <!-- bath -->
+        <template v-else-if="d.type === 'bath'">
+          <div class="smart-field-label">时长（分钟）</div>
+          <am-input-number
+            :value="Number(d.fields.minutes) || 0"
+            mode="spinner"
+            :min="1"
+            :max="60"
+            :step="1"
+            @update:value="(v: number | null) => d.fields.minutes = v ?? 0"
+          />
+        </template>
+
+        <!-- activity -->
+        <template v-else-if="d.type === 'activity'">
+          <div class="smart-field-label">类型</div>
+          <am-selector
+            :value="selValue(d, 'scene')"
+            :options="activityOptions"
+            :columns="2"
+            :show-check-mark="false"
+            @update:value="(v: string[]) => setField(d, 'scene', v)"
+          />
+          <div class="smart-field-label">时长（分钟）</div>
+          <am-input-number
+            :value="Number(d.fields.minutes) || 0"
+            mode="spinner"
+            :min="1"
+            :max="180"
+            :step="5"
+            @update:value="(v: number | null) => d.fields.minutes = v ?? 0"
+          />
+        </template>
+
+        <am-input
+          v-if="d.type !== 'medicine'"
+          style="margin-top:8px"
+          :value="d.note || ''"
+          placeholder="备注（可选）"
+          allow-clear
+          @update:value="(v: string) => d.note = v"
+        />
+
         <div v-if="d.inferred.length" class="muted" style="margin-top:4px">推断字段：{{ d.inferred.join('、') }}（可改）</div>
       </div>
     </div>
@@ -275,11 +656,24 @@ onUnmounted(() => {
 
 <style scoped>
 .smart-pane { margin: 12px 0 4px; }
-.smart-edit-grid {
+.preview-row { padding: 10px 0; }
+.smart-dt-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr auto 1fr;
   gap: 8px;
+  align-items: center;
   margin: 8px 0;
 }
-.preview-row { padding: 10px 0; }
+.smart-field-label {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: var(--am-color-text-secondary, #7D8F85);
+}
+.smart-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+  font-size: 14px;
+}
 </style>

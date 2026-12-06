@@ -9,6 +9,18 @@ defineProps<{
   empty?: boolean
   emptyText?: string
 }>()
+
+const emit = defineEmits<{
+  dayClick: [dataIndex: number]
+}>()
+
+function onChartClick(params: any) {
+  if (!params || params.componentType !== 'series') return
+  if (typeof params.dataIndex !== 'number') return
+  // Ignore empty / null points (days with no data).
+  if (params.value == null || params.value === '') return
+  emit('dayClick', params.dataIndex)
+}
 </script>
 
 <template>
@@ -19,6 +31,7 @@ defineProps<{
     :style="{ height: height || '220px', width: '100%' }"
     :option="option"
     :autoresize="{ throttle: 80 }"
+    @click="onChartClick"
   />
 </template>
 
