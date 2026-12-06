@@ -45,6 +45,15 @@ function jumpToDate(v: any) {
   state.tlDay = Math.min(0, dayOffsetFromToday(ds))
   calOpen.value = false
 }
+
+/** Jump the timeline to the device-local today and close the date picker. */
+function jumpToToday() {
+  if (state.tlDay === 0) return
+  state.tlDay = 0
+  calOpen.value = false
+}
+
+const isToday = computed(() => dayStr.value === today.value)
 const list = computed(() => {
   const rs = recsOf(dayStr.value).slice().sort((a, b) => a.time.localeCompare(b.time))
   if (state.tlFilter === '全部') return rs
@@ -133,11 +142,32 @@ function doIgnore() {
       :show-confirm="true"
       ok-text="查看这一天"
       :week-starts-on="1"
-      title="选择日期"
       :value="dayStr"
       @update:open="(v: boolean) => calOpen = v"
       @confirm="jumpToDate"
-    />
+    >
+      <template #title>
+        <span>选择日期</span>
+      </template>
+      <template #footer="{ confirm, disabled }">
+        <div class="tl-cal-footer">
+          <am-button
+            size="large"
+            :fill="isToday ? 'solid' : 'outline'"
+            color="primary"
+            :disabled="isToday"
+            aria-label="回到今天"
+            @click="jumpToToday"
+          >回到今天</am-button>
+          <am-button
+            size="large"
+            color="primary"
+            :disabled="disabled"
+            @click="confirm()"
+          >查看这一天</am-button>
+        </div>
+      </template>
+    </am-calendar>
 
     <am-selector v-model:value="filterValue" :options="filters" :show-check-mark="false" />
 
@@ -171,3 +201,15 @@ function doIgnore() {
     </am-popup>
   </div>
 </template>
+
+<style scoped>
+.tl-cal-footer {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+}
+.tl-cal-footer :deep(.am-button) {
+  flex: 1;
+}
+</style>

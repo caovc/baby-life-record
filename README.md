@@ -2,7 +2,7 @@
 
 家庭用的宝宝生活记录 App，界面是「薄荷庭院」风格（主色 `#4CAF7D`）。技术栈为 [Wails](https://wails.io) v3.1 + Vue 3 + [Ant Design Mobile](https://antdv-next.github.io/mobile/)（`@antdv-next/mobile`）。
 
-当前版本 **0.3.18**（`versionCode` 22），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
+当前版本 **0.3.19**（`versionCode` 23），包名 `com.babylife.record`。仓库默认私有：[caovc/baby-life-record](https://github.com/caovc/baby-life-record)。
 
 ## 功能
 
@@ -26,7 +26,7 @@
 
 安装包和源码包在 [Releases](https://github.com/caovc/baby-life-record/releases) 下载，不会放进 Git 仓库。
 
-- **APK**：fat 包（`arm64-v8a` + `x86_64`），开发签名固定为仓库里的 `build/android/dev.keystore`，可测装，不可上架商店。GitHub 每次打出来的证书相同，可以 `adb install -r` 覆盖。从更早的、每次签名都不同的包换过来时，需要先卸载一次。安装：`adb install -r baby-life-record-0.3.18.apk`。0.3.18：智能记录预览用类型表单、补填默认跟当前查看日并可回今天、统计图点击跳时间线。0.3.17：疑似重复只认同一天，时间线写明日期；列表铺到标签栏，加号盖在清单上。0.3.16：删除记录后清单马上更新；智能识别没写单位也会提取数量。0.3.15：GitHub 构建改用固定开发签名，之后的包可以覆盖安装。保留 0.3.5–0.3.14 的安全区、滚动、iOS Speech/Vision、tipa ARC、性能优化、国内厂商语音、增量同步、连续录入和时间线收起。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
+- **APK**：fat 包（`arm64-v8a` + `x86_64`），开发签名固定为仓库里的 `build/android/dev.keystore`，可测装，不可上架商店。GitHub 每次打出来的证书相同，可以 `adb install -r` 覆盖。从更早的、每次签名都不同的包换过来时，需要先卸载一次。安装：`adb install -r baby-life-record-0.3.19.apk`。0.3.19：时间线选日期可一键回到今天。0.3.18：智能记录预览用类型表单、补填默认跟当前查看日并可回今天、统计图点击跳时间线。0.3.17：疑似重复只认同一天，时间线写明日期；列表铺到标签栏，加号盖在清单上。0.3.16：删除记录后清单马上更新；智能识别没写单位也会提取数量。0.3.15：GitHub 构建改用固定开发签名，之后的包可以覆盖安装。保留 0.3.5–0.3.14 的安全区、滚动、iOS Speech/Vision、tipa ARC、性能优化、国内厂商语音、增量同步、连续录入和时间线收起。Android 仍用系统语音 + ML Kit；因内置离线中文 OCR，体积约 33MB+。
 - **TrollStore tipa**：不需要苹果开发者证书。用 TrollStore 在支持的系统上打开安装。公开资料大致为 iOS 14.0b2–16.6.1、16.7 RC、17.0；16.7.x 除该 RC 以及 17.0.1 以上一般不行。请以 [TrollStore](https://github.com/opa334/TrollStore) 说明为准。
 
 ## GitHub Actions

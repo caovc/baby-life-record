@@ -14,8 +14,8 @@ android {
         applicationId = "com.babylife.record"
         minSdk = 21
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.3.18"
+        versionCode = 23
+        versionName = "0.3.19"
 
         // Configure supported ABIs
         ndk {
