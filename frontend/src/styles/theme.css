@@ -648,3 +648,101 @@ textarea.am-input {
   line-height: 1.45;
   text-align: center;
 }
+
+/*
+  Solid stand-ins for @antdv-next/mobile map tokens. The library derives them
+  with color-mix(); Honor's system WebView drops that function and the
+  popup/modal/dialog background becomes transparent.
+
+  These rules match only html.am-no-color-mix, which colorMixFallback.ts adds
+  when the light-theme elevated mix does not compute to white. Chrome, Safari
+  and current Android WebView never receive the class, so their color-mix
+  theme is unchanged.
+
+  Neutrals match the library light algorithm. Brand steps match App.vue
+  themeConfig (primary #4CAF7D, success #61AB83, warning #F58323, error #ff4d4f).
+*/
+html.am-no-color-mix,
+html.am-no-color-mix .am-theme {
+  --am-color-text: rgba(0, 0, 0, 0.88);
+  --am-color-text-secondary: rgba(0, 0, 0, 0.65);
+  --am-color-text-tertiary: rgba(0, 0, 0, 0.45);
+  --am-color-text-quaternary: rgba(0, 0, 0, 0.25);
+  --am-color-bg-container: #fff;
+  --am-color-bg-elevated: #fff;
+  --am-color-bg-layout: #f5f5f5;
+  --am-color-bg-spotlight: #262626;
+  --am-color-bg-mask: rgba(0, 0, 0, 0.45);
+  --am-color-fill: rgba(0, 0, 0, 0.15);
+  --am-color-fill-secondary: rgba(0, 0, 0, 0.06);
+  --am-color-fill-tertiary: rgba(0, 0, 0, 0.04);
+  --am-color-fill-quaternary: rgba(0, 0, 0, 0.02);
+  --am-color-border: #d9d9d9;
+  --am-color-border-secondary: #f0f0f0;
+  --am-color-split: rgba(0, 0, 0, 0.06);
+
+  --am-color-primary-bg: #f1f9f5;
+  --am-color-primary-bg-hover: #e2f2ea;
+  --am-color-primary-border: #aedbc5;
+  --am-color-primary-border-hover: #8bcbab;
+  --am-color-primary-hover: #6cbd94;
+  --am-color-primary-active: #41956a;
+  --am-color-success-bg: #eff7f3;
+  --am-color-success-border: #b8d9c7;
+  --am-color-success-hover: #7dba99;
+  --am-color-success-active: #52916f;
+  --am-color-warning-bg: #fef3e9;
+  --am-color-warning-border: #fbc79c;
+  --am-color-warning-hover: #f7994b;
+  --am-color-warning-active: #d06f1e;
+  --am-color-error-bg: #fff1f1;
+  --am-color-error-bg-hover: #ffe3e3;
+  --am-color-error-border: #ffafb0;
+  --am-color-error-hover: #ff6d6f;
+  --am-color-error-active: #d94143;
+  --am-color-info-bg: #f1f9f5;
+  --am-color-info-border: #aedbc5;
+}
+
+/* Direct color-mix() properties (not the map tokens) still drop on those WebViews. */
+html.am-no-color-mix .am-tag-has-color {
+  --am-tag-bg: var(--am-color-fill-secondary);
+  --am-tag-outlined-bg: var(--am-color-bg-container);
+  --am-tag-border-color: var(--am-color-border);
+}
+html.am-no-color-mix .am-spin {
+  --am-spin-mask-bg: rgba(255, 255, 255, 0.6);
+}
+html.am-no-color-mix .am-popover-dark {
+  --am-popover-split-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Sheet / dialog surface. Beats `.am-popup { background: var(--am-popup-bg) }`
+   when that variable is an unresolved color-mix(). */
+html.am-no-color-mix .am-popup {
+  background-color: #fff;
+}
+
+html.am-no-color-mix .am-theme-dark,
+html.am-no-color-mix.am-theme-dark {
+  --am-color-text: rgba(255, 255, 255, 0.85);
+  --am-color-text-secondary: rgba(255, 255, 255, 0.65);
+  --am-color-text-tertiary: rgba(255, 255, 255, 0.45);
+  --am-color-text-quaternary: rgba(255, 255, 255, 0.25);
+  --am-color-bg-container: #141414;
+  --am-color-bg-elevated: #1f1f1f;
+  --am-color-bg-layout: #000;
+  --am-color-bg-spotlight: #424242;
+  --am-color-bg-mask: rgba(0, 0, 0, 0.65);
+  --am-color-fill: rgba(255, 255, 255, 0.18);
+  --am-color-fill-secondary: rgba(255, 255, 255, 0.12);
+  --am-color-fill-tertiary: rgba(255, 255, 255, 0.08);
+  --am-color-fill-quaternary: rgba(255, 255, 255, 0.04);
+  --am-color-border: #424242;
+  --am-color-border-secondary: #303030;
+  --am-color-split: rgba(255, 255, 255, 0.12);
+}
+html.am-no-color-mix .am-theme-dark .am-popup,
+html.am-no-color-mix.am-theme-dark .am-popup {
+  background-color: #1f1f1f;
+}
