@@ -7,6 +7,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#F2F9F4" />
     <title>宝宝生活记录</title>
+    <!--
+      Same probe as frontend/src/lib/colorMixFallback.ts. Runs before the
+      bundle so Honor WebView never paints a transparent sheet on first open.
+      Engines that resolve the mix to white do not get the class.
+    -->
+    <script>
+      (function () {
+        var el = document.createElement('div')
+        el.setAttribute('aria-hidden', 'true')
+        el.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;visibility:hidden;pointer-events:none;--am-color-text-base:#000;--am-mix-bg-elevated:0%;--am-color-bg-base:#fff;--probe:color-mix(in srgb, var(--am-color-text-base) var(--am-mix-bg-elevated), var(--am-color-bg-base));background-color:var(--probe)'
+        document.documentElement.appendChild(el)
+        var raw = getComputedStyle(el).backgroundColor.replace(/\s+/g, '').toLowerCase()
+        el.remove()
+        if (raw !== 'rgb(255,255,255)' && raw !== 'rgba(255,255,255,1)' && raw !== 'color(srgb111)' && raw !== 'color(srgb111/1)') {
+          document.documentElement.classList.add('am-no-color-mix')
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>
